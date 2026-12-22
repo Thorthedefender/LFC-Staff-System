@@ -5,7 +5,7 @@ from lfc_foundation.permissions.vocabulary import ROLE_TEMPLATES, VOCABULARY
 from lfc_foundation.values import new_id, parse_id
 from ..domain import EventScope, DomainError, verify_schema
 
-ADMIN_ACTIONS = ("staff.membership.read", "staff.membership.grant", "staff.membership.revoke", "staff.event.publish", "staff.shift.read", "staff.shift.manage", "reg.attendee.lookup", "reg.registration.manage", "reg.badge.checkin", "reg.badge.reprint", "reg.finance.read", "reg.refund.request", "reg.refund.execute", "reg.export.private")
+ADMIN_ACTIONS = ("staff.membership.read", "staff.membership.grant", "staff.membership.revoke", "staff.event.publish", "staff.shift.read", "staff.shift.manage", "staff.program.manage", "reg.attendee.lookup", "reg.registration.manage", "reg.badge.checkin", "reg.badge.reprint", "reg.finance.read", "reg.refund.request", "reg.refund.execute", "reg.export.private")
 INVITABLE = {name: tuple(actions) for name, actions in ROLE_TEMPLATES.items()}
 # Explicit initial volunteer role for approved scoped invitations; no administrative authority.
 INVITABLE["volunteer"] = ("staff.shift.read",)
