@@ -10,7 +10,7 @@ from lfc_foundation.security import TlsServerPolicy
 from lfc_foundation.values import parse_id
 from ..domain import verify_schema,DomainError
 
-ROUTE=re.compile(r"/public/v1/events/([a-f0-9-]{36})/program")
+ROUTE=re.compile(r"/public/v1/events/([a-f0-9-]{36})/(program|vendors)")
 
 
 class PublicProgramProvider:
@@ -20,7 +20,7 @@ class PublicProgramProvider:
         self.contract=compile_contract(json.loads(files("staff_system.program").joinpath("public-program-v1.json").read_text()))
         self.policy=ProviderPolicy("LFC-Staff-System","lfc-staff-api",{"staff":"https://staff.synthetic.invalid"})
 
-    def get(self,event):
+    def get(self,event,kind="program"):
         parse_id(event)
         if not (self.root/"staff.sqlite3").is_file():return 503,{"code":"UNAVAILABLE"}
         with LocalStore(StoreConfig(self.root,"LFC-Staff-System","test")) as store:
@@ -29,6 +29,12 @@ class PublicProgramProvider:
             if not row:return 404,{"code":"NOT_FOUND"}
             scope=RequestScope(row[0],event)
             if not self.policy.evaluate("staff.event.public",scope,Resource("LFC-Staff-System","event",row[0],event,event,published=True),now=0).allowed:return 404,{"code":"NOT_FOUND"}
+            if kind=="vendors":
+                vendors=store.connection.execute("SELECT a.id,a.name,a.kind FROM vendor_allocations v JOIN vendor_applications a ON a.id=v.application_id WHERE v.org_id=? AND v.edition_id=? AND v.state='published' ORDER BY a.name,a.id LIMIT 501",(row[0],event)).fetchall()
+                if len(vendors)>500:return 503,{"code":"UNAVAILABLE"}
+                result={"event_id":event,"vendors":[{"id":v[0],"name":v[1],"kind":v[2]} for v in vendors]}
+                validate_payload(self.contract.operation("getPublicVendors").responses["200"],result)
+                return 200,result
             items=store.connection.execute("SELECT i.id,a.title,a.summary,r.name,i.starts_at,i.ends_at FROM program_items i JOIN panel_applications a ON a.id=i.application_id JOIN program_rooms r ON r.id=i.room_id WHERE i.org_id=? AND i.edition_id=? AND i.state='published' AND a.state='approved' ORDER BY i.starts_at,i.id LIMIT 501",(row[0],event)).fetchall()
             if len(items)>500:return 503,{"code":"UNAVAILABLE"}
             public=[]
@@ -58,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.headers.get("Authorization") is not None or self.headers.get("Cookie") is not None:status,result=400,{"code":"CREDENTIALS_NOT_ACCEPTED"}
             elif not match:status,result=404,{"code":"NOT_FOUND"}
-            else:status,result=self.server.provider.get(match.group(1))
+            else:status,result=self.server.provider.get(match.group(1),match.group(2))
         except Exception:status,result=503,{"code":"UNAVAILABLE"}
         data=json.dumps(result,separators=(",",":"),sort_keys=True).encode()
         self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)

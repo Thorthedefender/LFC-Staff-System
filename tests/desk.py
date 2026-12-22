@@ -31,6 +31,7 @@ def run(candidate,reg_package):
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.integration.desk_client import RegDeskClient,StaffDesk
+        from staff_system.vendors import Vendors
         from reg_system.domain import EventScope as RegScope,RegRepository,migrate as reg_migrate
         from reg_system.integration import StaffEventClient
         from reg_system.catalog import CatalogAdmin,CatalogStaffDirectory,CatalogSales
@@ -131,6 +132,14 @@ def run(candidate,reg_package):
                                         self.assertEqual(call("refund-approve",refund,index=1)["status"],"approved")
                                         self.assertEqual(call("refund-execute",refund)["status"],"settled")
                                         self.assertEqual(call("finance",e1)["refunded_minor"],100)
+                                        vendors=Vendors(authority);pool_vendor,application=new_id(),new_id()
+                                        self.assertEqual(vendors.pool(staff_tokens[0].reveal_text(),scope,pool_vendor,"Synthetic fee",1,1000),"created")
+                                        self.assertEqual(vendors.apply(staff_tokens[1].reveal_text(),scope,application,pool_vendor,"Synthetic vendor","dealer",1),"pending")
+                                        self.assertEqual(vendors.review(staff_tokens[0].reveal_text(),scope,application,True),"approved")
+                                        self.assertEqual(vendors.link_order(desk,staff_tokens[0],reg_tokens[0],scope,application,attendee,new_id(),new_id()),"reference-denied")
+                                        self.assertEqual(vendors.link_order(desk,staff_tokens[0],reg_tokens[0],scope,application,attendee,order,new_id()),"reference-linked")
+                                        self.assertEqual(vendors.publish(staff_tokens[0].reveal_text(),scope,application),"settlement-verification-required")
+                                        self.assertEqual(vendors.cancel(staff_tokens[0].reveal_text(),scope,application),"reg-reconciliation-required")
                                     finally:desk_server.shutdown();thread.join(3)
                                 self.assertNotIn(reprint["credential"],str(staff.connection.execute("SELECT * FROM staff_desk_receipts").fetchall()))
                                 self.assertGreater(staff.connection.execute("SELECT count(*) FROM staff_desk_events WHERE state='responded'").fetchone()[0],5)
