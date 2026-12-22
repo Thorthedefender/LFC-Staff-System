@@ -24,6 +24,15 @@ MIGRATIONS = (
         "CREATE TABLE staff_identity_events(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('requested','approved','issued','accepted')), actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id), org_id TEXT NOT NULL, edition_id TEXT NOT NULL, invite_id TEXT NOT NULL REFERENCES staff_invites(id), timestamp INTEGER NOT NULL, FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
         "CREATE INDEX staff_memberships_scope ON staff_memberships(org_id,edition_id,actor_id)",
     )),
+    Migration(4, "Scoped shifts, assignments and volunteer applications", (
+        "CREATE UNIQUE INDEX departments_scope_id ON departments(org_id,edition_id,id)",
+        "CREATE UNIQUE INDEX memberships_scope_id ON staff_memberships(org_id,edition_id,id)",
+        "CREATE TABLE staff_shifts(id TEXT PRIMARY KEY, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, department_id TEXT NOT NULL, name TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL CHECK(ends_at>starts_at), capacity INTEGER NOT NULL CHECK(capacity BETWEEN 1 AND 100), UNIQUE(org_id,edition_id,id), FOREIGN KEY(org_id,edition_id,department_id) REFERENCES departments(org_id,edition_id,id))",
+        "CREATE TABLE staff_shift_assignments(shift_id TEXT NOT NULL, membership_id TEXT NOT NULL, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, PRIMARY KEY(shift_id,membership_id), FOREIGN KEY(org_id,edition_id,shift_id) REFERENCES staff_shifts(org_id,edition_id,id), FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+        "CREATE TABLE staff_volunteer_requests(id TEXT PRIMARY KEY, shift_id TEXT NOT NULL, membership_id TEXT NOT NULL, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected')), reviewer TEXT REFERENCES staff_identities(actor_id), UNIQUE(shift_id,membership_id), FOREIGN KEY(org_id,edition_id,shift_id) REFERENCES staff_shifts(org_id,edition_id,id), FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+        "CREATE TABLE staff_shift_events(id TEXT PRIMARY KEY, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id), shift_id TEXT NOT NULL, request_id TEXT REFERENCES staff_volunteer_requests(id), kind TEXT NOT NULL CHECK(kind IN ('requested','approved','rejected')), timestamp INTEGER NOT NULL, FOREIGN KEY(org_id,edition_id,shift_id) REFERENCES staff_shifts(org_id,edition_id,id))",
+        "CREATE INDEX shifts_scope_time ON staff_shifts(org_id,edition_id,starts_at)",
+    )),
 )
 
 
@@ -44,7 +53,7 @@ def verify_schema(store):
     try:
         rows = store.connection.execute("SELECT number,checksum FROM lfc_schema_migrations ORDER BY number").fetchall()
         expect = [(migration.number, migration.checksum()) for migration in MIGRATIONS]
-        required = {re.match(r"CREATE (?:TABLE|INDEX) ([A-Za-z0-9_]+)", ddl).group(1): ddl
+        required = {re.match(r"CREATE (?:TABLE|(?:UNIQUE )?INDEX) ([A-Za-z0-9_]+)", ddl).group(1): ddl
                     for migration in MIGRATIONS for ddl in migration.statements}
         actual = dict(store.connection.execute("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'lfc_%'").fetchall())
         audit = store.connection.execute("SELECT sql FROM sqlite_schema WHERE name='lfc_audit_v1'").fetchone()
