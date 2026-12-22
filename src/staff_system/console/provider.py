@@ -9,7 +9,7 @@ from ..identity.native_staff import STAFF_ANDROID,REG_ANDROID,ANDROID_ROUTE,LEGA
 from ..incidents import Incidents
 from ..integration.desk_client import RegDeskClient,StaffDesk,OPERATIONS
 from ..finance import StaffFinance
-from .commands import LOCAL,FIELDS
+from .commands import LOCAL,FIELDS,ANDROID_COMMANDS
 from .views import program_admin,vendor_admin
 from .session import session_context
 
@@ -28,7 +28,7 @@ class ConsoleProvider:
         self.keys=incident_keys or {}
 
     def invoke(self,token,reg_token,org,event,command,body):
-        if self.route==ANDROID_ROUTE and command not in ("session-info","shifts","shift-apply","desk"):return 404,{"code":"NOT_FOUND"}
+        if self.route==ANDROID_ROUTE and command not in ANDROID_COMMANDS:return 404,{"code":"NOT_FOUND"}
         if command not in FIELDS or type(body) is not dict or set(body)!=set(FIELDS[command]):
             return 400,{"code":"INVALID_REQUEST"}
         if not (self.root/"staff.sqlite3").is_file():return 503,{"code":"UNAVAILABLE"}

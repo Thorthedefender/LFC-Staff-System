@@ -22,7 +22,7 @@ def run(candidate):
         from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.console import ConsoleProvider,ConsoleServer
-        from staff_system.console.commands import FIELDS
+        from staff_system.console.commands import FIELDS,ANDROID_COMMANDS
 
         class ConsoleTests(unittest.TestCase):
             def test_actual_scoped_console_and_safety(self):
@@ -109,6 +109,30 @@ def run(candidate):
                                 self.assertEqual(native_provider.invoke(native_token,None,org,event,"session-info",{})[0],200)
                                 self.assertEqual(native_provider.invoke(volunteer,None,org,event,"session-info",{})[0],403)
                                 self.assertEqual(native_provider.invoke(native_token,None,org,event,"directory",{})[0],404)
+                                native_admin=native.issue(authority.authenticate(admins[0]).subject," ".join(ADMIN_ACTIONS)).access
+                                fake_grant=native.issue(principal.subject,"staff.shift.read staff.program.manage staff.vendor.manage").access
+                                contract=json.loads((ROOT/"src/staff_system/console/android-console-v1.json").read_text())
+                                self.assertEqual(contract["version"],"1.1.0")
+                                self.assertEqual(contract["commands"],{k:list(FIELDS[k]) for k in ANDROID_COMMANDS})
+                                # Read-only native management projections, fresh owning grants and exact scope.
+                                with ConsoleServer(native_provider,TlsServerPolicy(cert,key),profile="test") as nserver:
+                                    nthread=Thread(target=nserver.serve_forever,daemon=True);nthread.start()
+                                    def ncall(command,token=native_admin,s=scope,body=None):
+                                        req=urllib.request.Request(f"https://127.0.0.1:{nserver.server_port}/android-staff/v1/orgs/{s.org_id}/events/{s.edition_id}/console/{command}",data=encode_canonical(body or {}),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+                                        try:
+                                            with urllib.request.urlopen(req,context=ctx,timeout=3) as r:return r.status,json.load(r)
+                                        except urllib.error.HTTPError as exc:return exc.code,json.load(exc)
+                                    try:
+                                        self.assertEqual(ncall("program-admin")[1]["rooms"][0]["id"],room)
+                                        self.assertEqual(ncall("vendor-admin"),(200,{"applications":[],"truncated":False}))
+                                        for command in ("program-admin","vendor-admin"):
+                                            self.assertEqual(ncall(command,fake_grant)[0],403)
+                                            self.assertEqual(ncall(command,admins[0])[0],403)
+                                            self.assertEqual(ncall(command,s=wrong)[0],403)
+                                            self.assertEqual(ncall(command,body={"unexpected":True})[0],400)
+                                        for command in ("directory","room-create","vendor-review","finance","incident-queue","invite-request"):
+                                            self.assertEqual(ncall(command)[0],404)
+                                    finally:nserver.shutdown();nthread.join(3)
                                 ambiguous=ConsoleProvider(root,native_trust,TwoAudience(),profile="test",clock=lambda:1000)
                                 self.assertEqual(ambiguous.invoke(native_token,None,org,event,"session-info",{})[0],403)
                                 legacy=ConsoleProvider(root,trust,TwoAudience(),profile="test",clock=lambda:1000)

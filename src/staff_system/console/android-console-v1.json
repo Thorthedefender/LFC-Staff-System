@@ -11,7 +11,9 @@
       "resource",
       "body",
       "operation_id"
-    ]
+    ],
+    "program-admin": [],
+    "vendor-admin": []
   },
   "method": "POST",
   "path": "/android-staff/v1/orgs/{org_id}/events/{event_id}/console/{command}",
@@ -29,7 +31,7 @@
     "expires_at_epoch",
     "staff_mfa"
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "staff_audience": "lfc-staff-android-api",
   "reg_audience": "lfc-reg-android-staff-api",
   "desk_allowed_actions": [
