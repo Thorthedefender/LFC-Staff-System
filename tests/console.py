@@ -2,6 +2,7 @@
 import os,json,sys,tempfile,ssl,urllib.request,urllib.error,subprocess,unittest
 from pathlib import Path
 from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
 from staff_system.bootstrap import verified_foundation
@@ -14,7 +15,10 @@ def run(candidate):
         from lfc_foundation.identity import TrustPolicy,SyntheticAuthority
         from lfc_foundation.security import SecretValue,TlsServerPolicy
         from lfc_foundation.values import new_id,encode_canonical
-        from staff_system.domain import EventScope,StaffRepository,migrate
+        from staff_system.domain import EventScope,StaffRepository,migrate,verify_schema
+        from staff_system.incidents import Incidents
+        from lfc_foundation.recovery import BackupContext,encrypt_snapshot,restore_snapshot,schema_digest
+        from staff_system import VERSION
         from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.console import ConsoleProvider,ConsoleServer
@@ -48,7 +52,8 @@ def run(candidate):
                         safety=grant("safety-handler","staff.incident.read staff.incident.manage")
                         cert,key=root/"cert.pem",root/"key.pem"
                         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-console","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
-                        provider=ConsoleProvider(root,trust,issuer,profile="test",clock=lambda:1000,incident_keys={(org,event):SecretValue(os.urandom(32))})
+                        incident_key=SecretValue(os.urandom(32))
+                        provider=ConsoleProvider(root,trust,issuer,profile="test",clock=lambda:1000,incident_keys={(org,event):incident_key})
                         ctx=ssl.create_default_context(cafile=str(cert))
                         self.assertEqual(json.loads((ROOT/"src/staff_system/console/console-v1.json").read_text())["commands"],{k:list(v) for k,v in FIELDS.items()})
                         with ConsoleServer(provider,TlsServerPolicy(cert,key),profile="test") as server:
@@ -66,6 +71,9 @@ def run(candidate):
                                 self.assertTrue(session["staff_mfa"]);self.assertEqual(session["scope_hints"],["staff.shift.read"])
                                 self.assertEqual(session["event_id"],event);self.assertEqual(session["role"],"volunteer")
                                 self.assertNotIn("subject",session);self.assertEqual(call("session-info",token=volunteer,s=wrong)[0],403)
+                                with ThreadPoolExecutor(max_workers=4) as pool:
+                                    self.assertEqual(list(pool.map(lambda _:call("session-info",token=volunteer)[0],range(20))),[200]*20)
+
                                 self.assertGreaterEqual(len(call("directory")[1]["items"]),4)
                                 shift=new_id()
                                 self.assertEqual(call("shift-create",{"shift_id":shift,"department":department,"name":"Synthetic shift","starts":"2027-01-01T00:00:00.000Z","ends":"2027-01-01T02:00:00.000Z","capacity":2})[0],200)
@@ -91,6 +99,16 @@ def run(candidate):
                                 self.assertEqual(inv.accept(invitation["invitation"],issuer.issue(subject,"website.content.edit").access),"accepted")
                                 self.assertEqual(call("finance")[0],503)
                                 self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10,"extra":1})[0],400)
+                                context=BackupContext("LFC-Staff-System",new_id(),"2027-01-01T00:00:00.000Z",VERSION,schema_digest(store.connection))
+                                snapshot_key=SecretValue(os.urandom(32));snapshot=encrypt_snapshot(store,context,snapshot_key)
+                                target=root/"isolated-restore"
+                                self.assertTrue(restore_snapshot(snapshot,context,snapshot_key,target)["ready"])
+                                with LocalStore(StoreConfig(target,"LFC-Staff-System","test")) as restored:
+                                    self.assertTrue(verify_schema(restored))
+                                    restored_auth=StaffAuthority(restored,trust,issuer,clock=lambda:1000)
+                                    self.assertEqual(Incidents(restored_auth,scope,incident_key).read(safety,incident)["summary"],"Synthetic restricted")
+                                    self.assertEqual(restored.connection.execute("SELECT count(*) FROM staff_shifts").fetchone(),store.connection.execute("SELECT count(*) FROM staff_shifts").fetchone())
+
                             finally:server.shutdown();thread.join(3)
 
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ConsoleTests))

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "provider": "LFC-Reg-System",
+  "artifact_version": "0.1.0-dev.16",
+  "source_commit": "e70e25ca07b584e16a0fa6ceb6a7906aca4ada43",
+  "artifact_sha256": "85484ec078465ae09dee363c5a67d9768cfa1a1db89f29b01b9eed2d3c58de11",
+  "api_version": "1.2.0",
+  "contract_sha256": "70a3c0992adfc72c2380a3af80752fc7a69006cd671c4e9c1ac5f44e2166f118",
+  "scope": "local-test-privacy-integration"
+}

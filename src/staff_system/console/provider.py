@@ -17,7 +17,7 @@ class ConsoleProvider:
     def __init__(self,root:Path,trust,introspector,*,profile,clock=time,reg_trust=None,reg_introspector=None,reg_client=None,incident_keys=None):
         if profile!="test" or not isinstance(root,Path) or not root.is_absolute() or trust.realm!="staff":
             raise DomainError("TEST_CONSOLE_REQUIRED")
-        if reg_client is not None and (type(reg_client) is not RegDeskClient or reg_client.api_version!="1.1.0" or reg_trust is None or reg_introspector is None):
+        if reg_client is not None and (type(reg_client) is not RegDeskClient or reg_client.api_version not in ("1.1.0","1.2.0") or reg_trust is None or reg_introspector is None):
             raise DomainError("REG_CONSOLE_CONFIG_INVALID")
         self.root,self.trust,self.introspector,self.clock=root,trust,introspector,clock
         self.reg_trust,self.reg_introspector,self.reg_client=reg_trust,reg_introspector,reg_client
@@ -69,7 +69,7 @@ class ConsoleProvider:
                 if type(result) is str:result={"state":result}
                 return 200,result
         except DomainError as exc:
-            return (403,{"code":"DENIED"}) if "DENIED" in str(exc) else (400,{"code":"INVALID_REQUEST"})
+            return (403,{"code":"DENIED"}) if ("DENIED" in str(exc) or "PROOF_MISMATCH" in str(exc)) else (400,{"code":"INVALID_REQUEST"})
         except DataError as exc:
             if isinstance(exc.__cause__,DomainError) and "DENIED" in str(exc.__cause__):return 403,{"code":"DENIED"}
             return 503,{"code":"UNAVAILABLE"}

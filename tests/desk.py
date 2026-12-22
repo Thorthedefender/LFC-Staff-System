@@ -11,12 +11,12 @@ sys.path.insert(0,str(ROOT/"src"))
 from staff_system.bootstrap import verified_foundation
 
 
-def run(candidate,reg_package,finance_mode=False):
-    pin=json.loads((ROOT/("src/staff_system/integration/reg-finance-pin.json" if finance_mode else "src/staff_system/integration/reg-desk-pin.json")).read_text());raw=reg_package.read_bytes()
+def run(candidate,reg_package,finance_mode=False,privacy_mode=False):
+    pin=json.loads((ROOT/("src/staff_system/integration/reg-privacy-pin.json" if privacy_mode else "src/staff_system/integration/reg-finance-pin.json" if finance_mode else "src/staff_system/integration/reg-desk-pin.json")).read_text());raw=reg_package.read_bytes()
     if sha256(raw).hexdigest()!=pin["artifact_sha256"]:raise RuntimeError("Reg provider artifact pin mismatch.")
     with ZipFile(reg_package) as archive:
         contract=archive.read("reg_system/desk/desk-v1.json")
-        if sha256(contract).hexdigest()!=pin["contract_sha256"] or contract!=(ROOT/("src/staff_system/integration/reg-desk-v1.1.json" if finance_mode else "src/staff_system/integration/reg-desk-v1.json")).read_bytes():raise RuntimeError("Reg desk contract pin mismatch.")
+        if sha256(contract).hexdigest()!=pin["contract_sha256"] or contract!=(ROOT/("src/staff_system/integration/reg-desk-v1.2.json" if privacy_mode else "src/staff_system/integration/reg-desk-v1.1.json" if finance_mode else "src/staff_system/integration/reg-desk-v1.json")).read_bytes():raise RuntimeError("Reg desk contract pin mismatch.")
     with tempfile.TemporaryDirectory() as artifact_root,verified_foundation(candidate):
         reg=Path(artifact_root)/"reg.pyz";reg.write_bytes(raw);sys.path.insert(0,str(reg))
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -42,6 +42,7 @@ def run(candidate,reg_package,finance_mode=False):
         from reg_system.badges import Badges
         from reg_system.badges.credential import BadgeCredential
         from reg_system.desk import DeskProvider,DeskServer
+        from reg_system.portal.domain import Portal
 
         class DeskIntegration(unittest.TestCase):
             def test_real_reg_desk_consumer_with_role_and_audit(self):
@@ -111,11 +112,14 @@ def run(candidate,reg_package,finance_mode=False):
                                     checkout=Checkout(rs,buyer,Settlement(rs,sign.public_key().public_bytes_raw(),profile="test"),rail,staff_client,clock=lambda:now)
                                     self.assertEqual(checkout.pay(session.secret,token,session.client,regscope,order,payment)["state"],"captured")
                                     badge=Badges(rs,buyer,None,staff_client,credential,clock=lambda:now).issue(session.secret,token,session.client,regscope,order,hold,1)
+                                    privacy_request=new_id()
+                                    if privacy_mode:self.assertEqual(Portal(buyer,clock=lambda:now).privacy(session.secret,token,session.client,regscope,attendee,privacy_request,"delete-review")["status"],"pending")
+
                                 provider=DeskProvider(reg_root,reg_trust,reg_issuer,Directory(),grants,staff_client,credential,rail,sign.public_key().public_bytes_raw(),profile="test",clock=lambda:now)
                                 with DeskServer(provider,TlsServerPolicy(cert,key),profile="test") as desk_server:
                                     thread=Thread(target=desk_server.serve_forever,daemon=True);thread.start()
                                     try:
-                                        desk=StaffDesk(authority,reg_trust,reg_issuer,RegDeskClient(f"https://127.0.0.1:{desk_server.server_port}",tls,profile="test",api_version="1.1.0" if finance_mode else "1.0.0"))
+                                        desk=StaffDesk(authority,reg_trust,reg_issuer,RegDeskClient(f"https://127.0.0.1:{desk_server.server_port}",tls,profile="test",api_version="1.2.0" if privacy_mode else "1.1.0" if finance_mode else "1.0.0"))
                                         def call(action,rid,body=None,index=0,operation=None):
                                             result=desk.invoke(staff_tokens[index],reg_tokens[index],scope,action,rid,body or {},operation or new_id())
                                             self.assertEqual(result["delivery"],"responded")
@@ -156,6 +160,12 @@ def run(candidate,reg_package,finance_mode=False):
                                                     self.assertEqual(console("finance",reg_index=1)[0],403)
                                                     result=console("desk",{"action":"lookup","resource":attendee,"body":{},"operation_id":new_id()})
                                                     self.assertEqual(result[1]["result"]["attendee_id"],attendee)
+                                                    if privacy_mode:
+                                                        result=console("desk",{"action":"privacy-queue","resource":e1,"body":{},"operation_id":new_id()})
+                                                        self.assertEqual(result[1]["result"]["requests"][0]["request_id"],privacy_request)
+                                                        result=console("desk",{"action":"privacy-review","resource":privacy_request,"body":{"decision":"refer-to-owner"},"operation_id":new_id()})
+                                                        self.assertEqual(result[1]["result"]["status"],"reviewed")
+
                                                 finally:gateway_server.shutdown();gt.join(3)
 
                                             self.assertEqual(finance.verify_vendor(staff_tokens[0],reg_tokens[0],scope,application),"eligible-review")
@@ -188,4 +198,4 @@ def run(candidate,reg_package,finance_mode=False):
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(DeskIntegration))
         sys.path.remove(str(reg));return 0 if result.wasSuccessful() else 1
 
-if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute(),Path(sys.argv[2]).absolute(),"--finance" in sys.argv[3:]))
+if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute(),Path(sys.argv[2]).absolute(),("--finance" in sys.argv[3:] or "--privacy" in sys.argv[3:]),"--privacy" in sys.argv[3:]))
