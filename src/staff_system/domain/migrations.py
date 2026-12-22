@@ -33,6 +33,11 @@ MIGRATIONS = (
         "CREATE TABLE staff_shift_events(id TEXT PRIMARY KEY, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id), shift_id TEXT NOT NULL, request_id TEXT REFERENCES staff_volunteer_requests(id), kind TEXT NOT NULL CHECK(kind IN ('requested','approved','rejected')), timestamp INTEGER NOT NULL, FOREIGN KEY(org_id,edition_id,shift_id) REFERENCES staff_shifts(org_id,edition_id,id))",
         "CREATE INDEX shifts_scope_time ON staff_shifts(org_id,edition_id,starts_at)",
     )),
+    Migration(5, "Registration policy administration receipts", (
+        "CREATE TABLE staff_reg_policy_receipts(resource_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id), kind TEXT NOT NULL CHECK(kind IN ('pools','tiers','discounts')), request_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','confirmed','rejected','unknown')), updated_at INTEGER NOT NULL, FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE staff_reg_policy_events(id TEXT PRIMARY KEY, resource_id TEXT NOT NULL REFERENCES staff_reg_policy_receipts(resource_id), state TEXT NOT NULL CHECK(state IN ('pending','confirmed','rejected','unknown')), occurred_at INTEGER NOT NULL)",
+        "CREATE INDEX staff_reg_receipts_scope ON staff_reg_policy_receipts(org_id,edition_id,state)",
+    )),
 )
 
 
