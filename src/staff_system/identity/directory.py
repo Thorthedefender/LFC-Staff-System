@@ -5,10 +5,12 @@ from lfc_foundation.permissions.vocabulary import ROLE_TEMPLATES, VOCABULARY
 from lfc_foundation.values import new_id, parse_id
 from ..domain import EventScope, DomainError, verify_schema
 
-ADMIN_ACTIONS = ("staff.membership.read", "staff.membership.grant", "staff.membership.revoke", "staff.event.publish")
+ADMIN_ACTIONS = ("staff.membership.read", "staff.membership.grant", "staff.membership.revoke", "staff.event.publish", "staff.shift.read", "staff.shift.manage")
 INVITABLE = {name: tuple(action for action in actions if VOCABULARY[action].provider == "LFC-Staff-System")
              for name, actions in ROLE_TEMPLATES.items()
              if any(VOCABULARY[action].provider == "LFC-Staff-System" for action in actions)}
+# Explicit initial volunteer role for approved scoped invitations; no administrative authority.
+INVITABLE["volunteer"] = ("staff.shift.read",)
 
 
 class StaffDirectory:

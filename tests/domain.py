@@ -24,7 +24,7 @@ def run(candidate):
                 self.addCleanup(self.temp.cleanup)
                 self.store = LocalStore(StoreConfig(Path(self.temp.name), "LFC-Staff-System", "test"))
                 self.addCleanup(self.store.close)
-                self.assertEqual(migrate(self.store)["applied"], [1, 2, 3])
+                self.assertEqual(migrate(self.store)["applied"], [1, 2, 3, 4])
                 self.repo = StaffRepository(self.store)
                 self.org, self.other, self.con, self.venue = (new_id() for _ in range(4))
                 self.scope = EventScope(self.org, new_id())
@@ -87,7 +87,7 @@ def run(candidate):
                     MigrationRunner(store).apply((MIGRATIONS[0],))
                     with store.transaction() as db:
                         db.execute("INSERT INTO organizations VALUES(?,?)", (self.org, "Synthetic prior"))
-                    self.assertEqual(migrate(store)["applied"], [2, 3])
+                    self.assertEqual(migrate(store)["applied"], [2, 3, 4])
                     self.assertEqual(store.connection.execute("SELECT id FROM organizations").fetchall(), [(self.org,)])
                     self.assertTrue(verify_schema(store))
 
