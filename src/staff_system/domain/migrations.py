@@ -55,6 +55,11 @@ MIGRATIONS = (
         "CREATE TABLE vendor_allocations(application_id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,pool_id TEXT NOT NULL,booths INTEGER NOT NULL,fee_minor INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('allocated','published','cancelled')),reg_attendee_id TEXT,reg_order_id TEXT UNIQUE,FOREIGN KEY(org_id,edition_id,application_id) REFERENCES vendor_applications(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,pool_id) REFERENCES vendor_pools(org_id,edition_id,id))",
         "CREATE INDEX vendor_capacity ON vendor_allocations(pool_id,state)",
     )),
+    Migration(9, "Restricted encrypted incident narratives and history", (
+        "CREATE TABLE staff_incidents(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,reporter TEXT NOT NULL REFERENCES staff_identities(actor_id),severity TEXT NOT NULL CHECK(severity IN ('routine','urgent','critical')),created_at INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('reported','triaged','escalated','resolved')),revision INTEGER NOT NULL CHECK(revision>=0),narrative BLOB NOT NULL,UNIQUE(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE staff_incident_history(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,incident_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id),state TEXT NOT NULL CHECK(state IN ('reported','triaged','escalated','resolved')),revision INTEGER NOT NULL,occurred_at INTEGER NOT NULL,UNIQUE(incident_id,revision),FOREIGN KEY(org_id,edition_id,incident_id) REFERENCES staff_incidents(org_id,edition_id,id))",
+        "CREATE INDEX staff_incidents_queue ON staff_incidents(org_id,edition_id,state,created_at)",
+    )),
 )
 
 
