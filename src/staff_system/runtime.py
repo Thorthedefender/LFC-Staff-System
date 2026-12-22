@@ -6,6 +6,7 @@ from lfc_foundation.contracts import compile_contract, validate_payload
 from lfc_foundation.framework import Application, ComponentSpec
 from lfc_foundation.version import VERSION as FOUNDATION_VERSION
 from . import VERSION
+from .domain.component import DomainComponent
 
 
 class ContractComponent:
@@ -26,11 +27,13 @@ class ContractComponent:
 
 
 class StaffRuntime:
-    def __init__(self, config):
+    def __init__(self, config, store_root=None):
         self.profile = config.profile
         self.component = ContractComponent()
         self.app = Application(config)
         self.app.add_component(ComponentSpec("staff-contract", self.component))
+        if store_root is not None:
+            self.app.add_component(ComponentSpec("staff-domain", DomainComponent(store_root, config.profile), ("staff-contract",)))
 
     def start(self):
         return self.app.start()
