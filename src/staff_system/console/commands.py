@@ -39,4 +39,5 @@ OTHER={
 FIELDS={**{key:spec[2] for key,spec in LOCAL.items()},**OTHER}
 
 # Explicit native surface: additive read-only program and vendor projections.
-ANDROID_COMMANDS=frozenset(("session-info","shifts","shift-apply","desk","program-admin","vendor-admin"))
+ANDROID_ONLY_FIELDS={"operations-dashboard":(),"task-advance":("task","expected","target")}
+ANDROID_COMMANDS=frozenset(("session-info","shifts","shift-apply","desk","program-admin","vendor-admin",*ANDROID_ONLY_FIELDS))

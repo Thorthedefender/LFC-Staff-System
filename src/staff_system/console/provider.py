@@ -9,7 +9,9 @@ from ..identity.native_staff import STAFF_ANDROID,REG_ANDROID,ANDROID_ROUTE,LEGA
 from ..incidents import Incidents
 from ..integration.desk_client import RegDeskClient,StaffDesk,OPERATIONS
 from ..finance import StaffFinance
-from .commands import LOCAL,FIELDS,ANDROID_COMMANDS
+from .commands import LOCAL,FIELDS,ANDROID_COMMANDS,ANDROID_ONLY_FIELDS
+from ..logistics.dashboard import Dashboard
+from ..logistics.workboard import Workboard
 from .views import program_admin,vendor_admin
 from .session import session_context
 
@@ -29,7 +31,8 @@ class ConsoleProvider:
 
     def invoke(self,token,reg_token,org,event,command,body):
         if self.route==ANDROID_ROUTE and command not in ANDROID_COMMANDS:return 404,{"code":"NOT_FOUND"}
-        if command not in FIELDS or type(body) is not dict or set(body)!=set(FIELDS[command]):
+        expected=ANDROID_ONLY_FIELDS.get(command) if self.route==ANDROID_ROUTE and command in ANDROID_ONLY_FIELDS else FIELDS.get(command)
+        if expected is None or type(body) is not dict or set(body)!=set(expected):
             return 400,{"code":"INVALID_REQUEST"}
         if not (self.root/"staff.sqlite3").is_file():return 503,{"code":"UNAVAILABLE"}
         try:
@@ -46,6 +49,10 @@ class ConsoleProvider:
                         # Protected test receipt only, no external notification.
                         result={"membership_id":result.membership_id,"invitation":result.secret}
                 elif command=="session-info":result=session_context(authority,token,scope)
+                elif command=="operations-dashboard":result=Dashboard(authority).view(token,scope)
+                elif command=="task-advance":
+                    result=Workboard(authority).advance(token,scope,body["task"],body["expected"],body["target"])
+                    if result in ("unavailable","conflict"):return 409,{"code":result}
                 elif command=="event-publish":result=authority.publish_edition(token,scope,body["revision"])
                 elif command=="offboard":result=authority.offboard(token,scope,body["membership_id"])
                 elif command=="program-admin":result=program_admin(authority,token,scope)
