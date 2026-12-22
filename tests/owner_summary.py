@@ -1,0 +1,63 @@
+"""Actual scoped service-realm Staff read-only aggregate TLS fixture."""
+from pathlib import Path
+import json,sys,ssl,subprocess,tempfile,urllib.request,urllib.error
+from threading import Thread
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"src"))
+from staff_system.bootstrap import verified_foundation
+
+def run(candidate):
+    with verified_foundation(candidate),tempfile.TemporaryDirectory() as temp:
+        from lfc_foundation.config import Config
+        from lfc_foundation.data import LocalStore,StoreConfig
+        from lfc_foundation.identity import TrustPolicy,SyntheticAuthority
+        from lfc_foundation.permissions import OwnerSummaryAuthority,Grant
+        from lfc_foundation.security import TlsServerPolicy
+        from lfc_foundation.values import new_id
+        from staff_system.domain import StaffRepository,EventScope,migrate
+        from staff_system.integration import ServiceDirectory
+        from staff_system.summary import OwnerSummaryProvider,OwnerSummaryServer
+        root=Path(temp);store_root=root/"staff"
+        org,con,venue,event,other,actor,subject,staff_actor,staff_subject,pool=(new_id() for _ in range(10))
+        with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+            migrate(store);repo=StaffRepository(store)
+            repo.create_organization(org,"Private org");repo.create_convention(org,con,"Private convention");repo.create_venue(org,venue,"Private venue")
+            for e in (event,other):
+                repo.create_edition(EventScope(org,e),con,venue,"Private event","2027-01-01T00:00:00.000Z","2027-01-02T00:00:00.000Z")
+            repo.transition(EventScope(org,event),0,"published")
+            with store.transaction() as db:
+                db.execute("INSERT INTO staff_identities VALUES(?,?,?,1)",(staff_actor,"https://staff.synthetic.invalid",staff_subject))
+                for e in (event,other):
+                    db.execute("INSERT INTO staff_memberships VALUES(?,?,?,?,?,?)",(new_id(),staff_actor,org,e,"event-director","active"))
+                    db.execute("INSERT INTO panel_applications VALUES(?,?,?,?,?,?,?,?,?)",(new_id(),org,e,staff_actor,"Private panel name","Private narrative",30,"pending",None))
+                db.execute("INSERT INTO vendor_pools VALUES(?,?,?,?,?,?)",(pool,org,event,"Private pool",2,0))
+                db.execute("INSERT INTO vendor_applications VALUES(?,?,?,?,?,?,?,?,?,?)",(new_id(),org,event,pool,staff_actor,"Private vendor name","dealer",1,"approved",None))
+        config=Config(profile="test");now=[1000];clock=lambda:now[0]
+        trust=TrustPolicy("https://summary.synthetic.invalid","lfc-staff-owner-summary-api","service")
+        issuer=SyntheticAuthority(config,trust,clock=clock);token=issuer.issue(subject,"staff.owner-summary.read").access
+        grant=Grant(actor,"service",org,event,"staff.owner-summary.read","allow",1100)
+        authority=OwnerSummaryAuthority(config,"LFC-Staff-System",trust,issuer,ServiceDirectory(trust.issuer,subject,actor),(grant,),clock=clock)
+        provider=OwnerSummaryProvider(store_root,authority,profile="test")
+        cert,key=root/"cert.pem",root/"key.pem"
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=staff-owner-summary","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20);key.chmod(0o600)
+        with OwnerSummaryServer(provider,TlsServerPolicy(cert,key),profile="test") as server:
+            thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))))
+                def call(e=event,proof=token,method="GET"):
+                    url=f"https://127.0.0.1:{server.server_port}/internal/owner-summary/v1/orgs/{org}/events/{e}"
+                    try:
+                        with opener.open(urllib.request.Request(url,headers={"Authorization":"Bearer "+proof},method=method),timeout=3) as r:return r.status,json.load(r)
+                    except urllib.error.HTTPError as error:return error.code,json.load(error)
+                code,row=call();assert code==200 and row["event_state"]=="published" and row["active_staff"]==1 and row["panel_pending"]==1 and row["vendor_approved"]==1,row
+                assert "Private" not in json.dumps(row) and staff_actor not in json.dumps(row)
+                assert call(other)[0]==403 and call(proof="bad")[0]==403 and call(method="POST")[0]==405
+                wrong=issuer.issue(subject,"staff.event.reference").access;assert call(proof=wrong)[0]==403
+                now[0]=1100;assert call()[0]==403
+            finally:server.shutdown();thread.join(3)
+        with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+            records=[json.loads(r[0]) for r in store.connection.execute("SELECT payload FROM lfc_audit_v1")]
+            assert sum(r["action"]=="staff.owner-summary.read" for r in records)==1
+    print("Actual Staff aggregate TLS, exact service proof and grant, private fields excluded, scope/expiry/write denial and audit passed.")
+
+if __name__=="__main__":run(Path(sys.argv[1]).absolute())
