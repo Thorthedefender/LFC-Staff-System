@@ -5,7 +5,7 @@ from lfc_foundation.security import TlsServerPolicy
 from lfc_foundation.values import decode_canonical
 from .provider import ConsoleProvider
 
-ROUTE=re.compile(r"/staff/v1/orgs/([a-f0-9-]{36})/events/([a-f0-9-]{36})/console/([a-z-]{1,40})")
+ROUTE=re.compile(r"/(staff|android-staff)/v1/orgs/([a-f0-9-]{36})/events/([a-f0-9-]{36})/console/([a-z-]{1,40})")
 
 
 class ConsoleServer(HTTPServer):
@@ -31,7 +31,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         match=ROUTE.fullmatch(self.path);auth=self.headers.get("Authorization","")
-        if not match:return self.respond(404,{"code":"NOT_FOUND"})
+        if not match or match.group(1)!=self.server.provider.route:return self.respond(404,{"code":"NOT_FOUND"})
         if (len(self.headers.get_all("Authorization",[]))!=1 or not auth.startswith("Bearer ") or self.headers.get("Cookie") is not None
                 or len(self.headers.get_all("X-LFC-Reg-Proof",[]))>1):return self.respond(403,{"code":"DENIED"})
         if self.headers.get("Transfer-Encoding") is not None or self.headers.get("Content-Type")!="application/json" or len(self.headers.get_all("Content-Length",[]))!=1:
@@ -43,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(raw)!=n:raise ValueError
             body=decode_canonical(raw)
         except (ValueError,OSError):return self.respond(400,{"code":"INVALID_REQUEST"})
-        try:status,value=self.server.provider.invoke(auth[7:],self.headers.get("X-LFC-Reg-Proof"),*match.groups(),body)
+        try:status,value=self.server.provider.invoke(auth[7:],self.headers.get("X-LFC-Reg-Proof"),*match.groups()[1:],body)
         except Exception:status,value=503,{"code":"UNAVAILABLE"}
         self.respond(status,value)
 

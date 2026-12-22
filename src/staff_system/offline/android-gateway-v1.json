@@ -1,0 +1,31 @@
+{
+  "provider": "LFC-Staff-System",
+  "version": "1.0.0",
+  "profile": "test",
+  "path": "/android-staff/v1/orgs/{org_id}/events/{event_id}/offline-console/{device_id}/{command}",
+  "method": "POST",
+  "authentication": "fresh exclusive Android Staff and Reg MFA proofs for same actor/issuer/subject, event grant, Android lane enrollment",
+  "commands": {
+    "enroll": [],
+    "lease": [
+      "ttl"
+    ],
+    "sync": [
+      "lease",
+      "operation"
+    ],
+    "revoke": []
+  },
+  "lease_result_fields": [
+    "lease",
+    "badges"
+  ],
+  "dataset_fields": [
+    "badge_id",
+    "revision",
+    "token_sha256"
+  ],
+  "boundary": "Staff verifies Reg signed wire bundle before projecting its minimal event/device-bound dataset over HTTPS; client cache encrypted and any scan pending until owning Reg acknowledgement.",
+  "staff_audience": "lfc-staff-android-api",
+  "reg_audience": "lfc-reg-android-staff-api"
+}
