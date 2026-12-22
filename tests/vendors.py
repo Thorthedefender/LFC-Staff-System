@@ -1,0 +1,68 @@
+from pathlib import Path
+import sys,tempfile,subprocess,unittest
+from threading import Thread
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"src"))
+from staff_system.bootstrap import verified_foundation
+
+def run(candidate):
+    with verified_foundation(candidate):
+        from lfc_foundation.config import Config
+        from lfc_foundation.data import LocalStore,StoreConfig
+        from lfc_foundation.identity import TrustPolicy,SyntheticAuthority
+        from lfc_foundation.values import new_id
+        from lfc_foundation.security import TlsClientPolicy,TlsServerPolicy
+        from lfc_foundation.communication import ApiClient,HttpTransport,RetryPolicy,CommunicationError
+        from staff_system.domain import StaffRepository,EventScope,DomainError,migrate
+        from staff_system.identity import StaffAuthority,seed_test_operator
+        from staff_system.identity.directory import ADMIN_ACTIONS
+        from staff_system.program import PublicProgramProvider,PublicProgramServer
+        from staff_system.vendors import Vendors
+
+        class VendorTests(unittest.TestCase):
+            def setUp(self):
+                self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+                self.root=Path(self.temp.name);self.store=LocalStore(StoreConfig(self.root/"staff","LFC-Staff-System","test"));self.addCleanup(self.store.close);migrate(self.store)
+                r=StaffRepository(self.store);org,con,venue,e1,e2=[new_id() for _ in range(5)];self.scope,self.other=EventScope(org,e1),EventScope(org,e2)
+                r.create_organization(org,"Synthetic org");r.create_convention(org,con,"Synthetic convention");r.create_venue(org,venue,"Synthetic venue")
+                for scope in (self.scope,self.other):r.create_edition(scope,con,venue,"Synthetic program","2027-01-01T00:00:00.000Z","2027-01-02T00:00:00.000Z")
+                r.transition(self.scope,0,"published")
+                trust=TrustPolicy("https://staff.synthetic.invalid","lfc-staff-api","staff",staff_acr="urn:lfc:test:mfa")
+                issuer=SyntheticAuthority(Config(profile="test"),trust,clock=lambda:1000)
+                self.auth=StaffAuthority(self.store,trust,issuer,clock=lambda:1000);self.vendors=Vendors(self.auth)
+                self.tokens=[]
+                for _ in range(3):
+                    subject,actor=new_id(),new_id();seed_test_operator(self.store,trust,self.scope,subject,actor,2000)
+                    self.tokens.append(issuer.issue(subject," ".join(ADMIN_ACTIONS)).access)
+                self.pool=new_id();self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,self.pool,"Synthetic booths",1,0),"created")
+
+            def test_allocation_capacity_approval_and_public_privacy(self):
+                a,b=new_id(),new_id()
+                self.assertEqual(self.vendors.apply(self.tokens[1],self.scope,a,self.pool,"Synthetic Artist","artist",1),"pending")
+                self.assertEqual(self.vendors.apply(self.tokens[2],self.scope,b,self.pool,"Synthetic Dealer","dealer",1),"pending")
+                self.assertEqual(self.vendors.review(self.tokens[1],self.scope,a,True),"denied")
+                self.assertEqual(self.vendors.review(self.tokens[0],self.scope,a,True),"approved")
+                self.assertEqual(self.vendors.review(self.tokens[0],self.scope,b,True),"full")
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,a),"published")
+                cert,key=self.root/"cert.pem",self.root/"key.pem"
+                subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-vendor","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
+                with PublicProgramServer(PublicProgramProvider(self.root/"staff",profile="test"),TlsServerPolicy(cert,key),profile="test") as server:
+                    thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+                    try:
+                        client=ApiClient(HttpTransport(f"https://127.0.0.1:{server.server_port}",tls_policy=TlsClientPolicy(ca_file=cert)),retry=RetryPolicy(attempts=1))
+                        path=f"/public/v1/events/{self.scope.edition_id}/vendors"
+                        view=client.request("GET",path,timeout=3).value
+                        self.assertEqual(view["vendors"],[{"id":a,"name":"Synthetic Artist","kind":"artist"}])
+                        self.assertEqual(self.vendors.cancel(self.tokens[0],self.scope,a),"cancelled")
+                        self.assertEqual(client.request("GET",path,timeout=3).value["vendors"],[])
+                        self.assertEqual(self.vendors.review(self.tokens[0],self.scope,b,True),"approved")
+                    finally:server.shutdown();thread.join(3)
+            def test_paid_publication_requires_settlement_and_scope(self):
+                paid=new_id();self.vendors.pool(self.tokens[0],self.scope,paid,"Paid booth",1,1000)
+                app=new_id();self.vendors.apply(self.tokens[1],self.scope,app,paid,"Paid fixture","dealer",1)
+                self.assertEqual(self.vendors.review(self.tokens[0],self.scope,app,True),"approved")
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,app),"settlement-verification-required")
+                with self.assertRaises(DomainError):self.vendors.pool(self.tokens[0],self.other,new_id(),"Denied",1,0)
+        result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(VendorTests))
+        return 0 if result.wasSuccessful() else 1
+if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute()))

@@ -2,12 +2,13 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Staff approved public event program",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "x-lfc-provider": "LFC-Staff-System",
   "x-lfc-capabilities": [
     "staff.event.public",
-    "staff.program.public"
+    "staff.program.public",
+    "staff.vendor.public-projection"
   ],
   "components": {
     "schemas": {
@@ -85,6 +86,51 @@
           "items"
         ],
         "additionalProperties": false
+      },
+      "Vendors": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "lfc-uuid"
+          },
+          "vendors": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "lfc-uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dealer",
+                    "artist"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "event_id",
+          "vendors"
+        ],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {}
@@ -113,6 +159,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Program"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not published"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/public/v1/events/{event_id}/vendors": {
+      "get": {
+        "operationId": "getPublicVendors",
+        "security": [],
+        "x-lfc-permissions": [],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "lfc-uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published event and approved public schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vendors"
                 }
               }
             }

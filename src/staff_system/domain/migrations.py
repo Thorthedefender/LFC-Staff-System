@@ -49,6 +49,12 @@ MIGRATIONS = (
         "CREATE TABLE program_items(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,application_id TEXT UNIQUE NOT NULL,room_id TEXT NOT NULL,starts_at TEXT NOT NULL,ends_at TEXT NOT NULL CHECK(ends_at>starts_at),state TEXT NOT NULL CHECK(state IN ('scheduled','published','cancelled')),revision INTEGER NOT NULL,FOREIGN KEY(org_id,edition_id,application_id) REFERENCES panel_applications(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,room_id) REFERENCES program_rooms(org_id,edition_id,id))",
         "CREATE INDEX program_room_time ON program_items(room_id,starts_at,ends_at)",
     )),
+    Migration(8, "Vendor applications booth capacity and external Reg order references", (
+        "CREATE TABLE vendor_pools(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,name TEXT NOT NULL,capacity INTEGER NOT NULL CHECK(capacity>0),fee_minor INTEGER NOT NULL CHECK(fee_minor>=0),UNIQUE(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE vendor_applications(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,pool_id TEXT NOT NULL,applicant TEXT NOT NULL REFERENCES staff_identities(actor_id),name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('dealer','artist')),booths INTEGER NOT NULL CHECK(booths>0),state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected')),reviewer TEXT REFERENCES staff_identities(actor_id),UNIQUE(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,pool_id) REFERENCES vendor_pools(org_id,edition_id,id))",
+        "CREATE TABLE vendor_allocations(application_id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,pool_id TEXT NOT NULL,booths INTEGER NOT NULL,fee_minor INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('allocated','published','cancelled')),reg_attendee_id TEXT,reg_order_id TEXT UNIQUE,FOREIGN KEY(org_id,edition_id,application_id) REFERENCES vendor_applications(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,pool_id) REFERENCES vendor_pools(org_id,edition_id,id))",
+        "CREATE INDEX vendor_capacity ON vendor_allocations(pool_id,state)",
+    )),
 )
 
 
