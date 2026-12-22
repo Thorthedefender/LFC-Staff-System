@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "provider": "LFC-Reg-System",
+  "artifact_version": "0.1.0-dev.5",
+  "source_commit": "efd04bb7b9c49ee63ee7edab118a0fa31def5826",
+  "artifact_sha256": "637b6d1539331ab27a13b7071b1670e62a35262c970512980898dfbf66e024d5",
+  "api_version": "1.0.0",
+  "contract_sha256": "e8d99a5651135007afc58f9f52591667a7312a7ec32c85a23c48fa97d1ab0eb5",
+  "capability": "reg.catalog.manage",
+  "scope": "local-test-integration"
+}
