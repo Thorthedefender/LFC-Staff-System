@@ -2,7 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 from zipfile import ZipFile
-import json,sys,tempfile,subprocess
+import json,sys,tempfile,subprocess,ssl,urllib.request,urllib.error
 from threading import Thread
 import unittest
 
@@ -25,12 +25,14 @@ def run(candidate,reg_package):
         from lfc_foundation.identity import TrustPolicy,SyntheticAuthority,SubjectBinding
         from lfc_foundation.permissions import Grant
         from lfc_foundation.security import SecretValue,TlsClientPolicy,TlsServerPolicy
-        from lfc_foundation.values import new_id
+        from lfc_foundation.values import new_id,encode_canonical
         from staff_system.domain import EventScope,StaffRepository,DomainError,migrate
         from staff_system.identity import StaffAuthority,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.offline import RegOfflineClient,StaffOffline,VenueQueue
+        from staff_system.offline.gateway import OfflineGateway
+        from staff_system.offline.gateway_server import OfflineGatewayServer
         from reg_system.offline.transport import OfflineProvider,OfflineServer
         from lfc_foundation.offline import SyncUnavailable,OfflineError
         import os
@@ -127,6 +129,10 @@ def run(candidate,reg_package):
                                         with self.assertRaises(DomainError):owner.enroll(staff_tokens[0],reg_tokens[1],scope,device)
                                         with self.assertRaises(DomainError):owner.enroll(staff_tokens[0],reg_tokens[0],EventScope(org,e2),device)
                                         self.assertEqual(owner.enroll(staff_tokens[0],reg_tokens[0],scope,device),"enrolled")
+                                        gate=OfflineGateway(staff_root,staff_trust,staff_issuer,reg_trust,reg_issuer,client,offline_key.public_key().public_bytes_raw(),profile="test",clock=lambda:now)
+                                        status,current=gate.invoke(staff_tokens[0].reveal_text(),reg_tokens[0].reveal_text(),org,e1,device,"lease",{"ttl":300})
+                                        self.assertEqual(status,200)
+                                        self.assertEqual(current["badges"],[{"badge_id":badge["badge_id"],"revision":badge["revision"]*2,"token_sha256":sha256(badge["credential"].encode()).hexdigest()}])
                                         lease,bundle=owner.lease(staff_tokens[0],reg_tokens[0],scope,device,300)
                                         ckey,qkey=SecretValue(os.urandom(32)),SecretValue(os.urandom(32))
                                         device_root=root/"venue-device"
@@ -150,6 +156,28 @@ def run(candidate,reg_package):
                                             def apply(self,*args,**kwargs):
                                                 remote.apply(*args,**kwargs);raise SyncUnavailable()
                                         self.assertEqual(q.queue.sync(Lost(),now=now)["pending"],1)
+                                        gateway=OfflineGateway(staff_root,staff_trust,staff_issuer,reg_trust,reg_issuer,client,offline_key.public_key().public_bytes_raw(),profile="test",clock=lambda:now)
+                                        with OfflineGatewayServer(gateway,TlsServerPolicy(cert,key),profile="test") as server:
+                                            gt=Thread(target=server.serve_forever,daemon=True);gt.start()
+                                            try:
+                                                ctx=ssl.create_default_context(cafile=str(cert))
+                                                def call(dev,command,body,other=False,event=e1):
+                                                    url=f"https://127.0.0.1:{server.server_port}/staff/v1/orgs/{org}/events/{event}/offline-console/{dev}/{command}"
+                                                    req=urllib.request.Request(url,data=encode_canonical(body),headers={"Authorization":"Bearer "+staff_tokens[0].reveal_text(),"X-LFC-Reg-Proof":reg_tokens[int(other)].reveal_text(),"Content-Type":"application/json"})
+                                                    try:
+                                                        with urllib.request.urlopen(req,context=ctx,timeout=5) as result:return result.status,json.loads(result.read())
+                                                    except urllib.error.HTTPError as exc:return exc.code,json.loads(exc.read())
+                                                device2=new_id()
+                                                self.assertEqual(call(device2,"enroll",{},other=True)[0],403)
+                                                self.assertEqual(call(device2,"enroll",{},event=e2)[0],403)
+                                                self.assertEqual(call(device2,"enroll",{}),(200,{"state":"enrolled"}))
+                                                state,projection=call(device2,"lease",{"ttl":300});self.assertEqual(state,200)
+                                                self.assertEqual(projection["lease"]["scope"]["device_id"],device2)
+                                                self.assertEqual(projection["badges"],[])  # approved scan already committed
+                                                state,ack=call(device,"sync",{"lease":lease.wire(),"operation":op.wire()})
+                                                self.assertEqual(state,200);self.assertEqual(ack["status"],"confirmed")
+                                                self.assertEqual(call(device2,"revoke",{}),(200,{"state":"revoked"}))
+                                            finally:server.shutdown();gt.join(3)
                                         self.assertEqual(q.queue.sync(remote,now=now)["pending"],0)
                                         self.assertEqual(q.queue.snapshot()[0].status,"confirmed")
                                         with LocalStore(StoreConfig(reg_root,"LFC-Reg-System","test")) as rs:
