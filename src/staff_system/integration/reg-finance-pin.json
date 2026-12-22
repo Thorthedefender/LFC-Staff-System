@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "provider": "LFC-Reg-System",
+  "artifact_version": "0.1.0-dev.13",
+  "source_commit": "2fe79944b618f0e1bf7f56eddd4f387cfaeafd72",
+  "artifact_sha256": "86e1a975677c5cf26330f36b2903eac905cbe4e84b82f800acdd090d3ceea5a8",
+  "api_version": "1.1.0",
+  "contract_sha256": "b9691de4bccd4173f5f758bb0f312fb4652e937d5bca4028015061a3ef8115b3",
+  "scope": "local-test-finance-integration"
+}

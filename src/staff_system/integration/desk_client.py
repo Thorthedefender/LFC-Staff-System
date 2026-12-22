@@ -17,6 +17,8 @@ OPERATIONS={
     "checkin":("checkIn","reg.badge.checkin","badge"),
     "reissue":("reissueBadge","reg.badge.reprint","badge"),
     "finance":("financeSummary","reg.finance.read","financial-report"),
+    "settlement-status":("settlementStatus","reg.finance.read","financial-report"),
+    "reconciliation":("reconciliationSummary","reg.finance.read","financial-report"),
     "refund-request":("requestRefund","reg.refund.request","refund"),
     "refund-approve":("approveRefund","reg.refund.execute","refund"),
     "refund-execute":("executeRefund","reg.refund.execute","refund"),
@@ -28,18 +30,21 @@ REPLAY_SAFE={"checkin","reissue","refund-request","refund-execute","export-reque
 
 
 class RegDeskClient:
-    def __init__(self,origin,tls:TlsClientPolicy,*,profile):
+    def __init__(self,origin,tls:TlsClientPolicy,*,profile,api_version="1.0.0"):
         if profile!="test" or type(tls) is not TlsClientPolicy:raise DomainError("TEST_DESK_CLIENT_REQUIRED")
         self.client=ApiClient(HttpTransport(origin,tls_policy=tls),retry=RetryPolicy(attempts=2,base_delay=0.01,max_delay=0.02))
-        package=files("staff_system.integration");pin=json.loads(package.joinpath("reg-desk-pin.json").read_bytes())
-        raw=package.joinpath("reg-desk-v1.json").read_bytes()
+        if api_version not in ("1.0.0","1.1.0"):raise DomainError("DESK_VERSION_UNSUPPORTED")
+        self.api_version=api_version
+        package=files("staff_system.integration")
+        pin=json.loads(package.joinpath("reg-desk-pin.json" if api_version=="1.0.0" else "reg-finance-pin.json").read_bytes())
+        raw=package.joinpath("reg-desk-v1.json" if api_version=="1.0.0" else "reg-desk-v1.1.json").read_bytes()
         if sha256(raw).hexdigest()!=pin["contract_sha256"]:raise DomainError("DESK_CONTRACT_MISMATCH")
         self.contract=compile_contract(json.loads(raw))
         if self.contract.provider!="LFC-Reg-System" or not negotiate(self.contract,major=1,tested_versions=[pin["api_version"]],required_capabilities=["reg.desk","reg.badge.checkin"])["compatible"]:
             raise DomainError("DESK_CONTRACT_MISMATCH")
 
     def validate(self,action,body):
-        if action not in OPERATIONS:raise DomainError("DESK_OPERATION_INVALID")
+        if action not in OPERATIONS or (self.api_version=="1.0.0" and action in ("settlement-status","reconciliation")):raise DomainError("DESK_OPERATION_INVALID")
         op=self.contract.operation(OPERATIONS[action][0]);validate_payload(op.request[1],body);return op
 
     def call(self,scope,action,resource,body,token):

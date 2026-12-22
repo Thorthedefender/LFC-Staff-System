@@ -11,12 +11,12 @@ sys.path.insert(0,str(ROOT/"src"))
 from staff_system.bootstrap import verified_foundation
 
 
-def run(candidate,reg_package):
-    pin=json.loads((ROOT/"src/staff_system/integration/reg-desk-pin.json").read_text());raw=reg_package.read_bytes()
+def run(candidate,reg_package,finance_mode=False):
+    pin=json.loads((ROOT/("src/staff_system/integration/reg-finance-pin.json" if finance_mode else "src/staff_system/integration/reg-desk-pin.json")).read_text());raw=reg_package.read_bytes()
     if sha256(raw).hexdigest()!=pin["artifact_sha256"]:raise RuntimeError("Reg provider artifact pin mismatch.")
     with ZipFile(reg_package) as archive:
         contract=archive.read("reg_system/desk/desk-v1.json")
-        if sha256(contract).hexdigest()!=pin["contract_sha256"] or contract!=(ROOT/"src/staff_system/integration/reg-desk-v1.json").read_bytes():raise RuntimeError("Reg desk contract pin mismatch.")
+        if sha256(contract).hexdigest()!=pin["contract_sha256"] or contract!=(ROOT/("src/staff_system/integration/reg-desk-v1.1.json" if finance_mode else "src/staff_system/integration/reg-desk-v1.json")).read_bytes():raise RuntimeError("Reg desk contract pin mismatch.")
     with tempfile.TemporaryDirectory() as artifact_root,verified_foundation(candidate):
         reg=Path(artifact_root)/"reg.pyz";reg.write_bytes(raw);sys.path.insert(0,str(reg))
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -32,6 +32,7 @@ def run(candidate,reg_package):
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.integration.desk_client import RegDeskClient,StaffDesk
         from staff_system.vendors import Vendors
+        from staff_system.finance import StaffFinance
         from reg_system.domain import EventScope as RegScope,RegRepository,migrate as reg_migrate
         from reg_system.integration import StaffEventClient
         from reg_system.catalog import CatalogAdmin,CatalogStaffDirectory,CatalogSales
@@ -114,7 +115,7 @@ def run(candidate,reg_package):
                                 with DeskServer(provider,TlsServerPolicy(cert,key),profile="test") as desk_server:
                                     thread=Thread(target=desk_server.serve_forever,daemon=True);thread.start()
                                     try:
-                                        desk=StaffDesk(authority,reg_trust,reg_issuer,RegDeskClient(f"https://127.0.0.1:{desk_server.server_port}",tls,profile="test"))
+                                        desk=StaffDesk(authority,reg_trust,reg_issuer,RegDeskClient(f"https://127.0.0.1:{desk_server.server_port}",tls,profile="test",api_version="1.1.0" if finance_mode else "1.0.0"))
                                         def call(action,rid,body=None,index=0,operation=None):
                                             result=desk.invoke(staff_tokens[index],reg_tokens[index],scope,action,rid,body or {},operation or new_id())
                                             self.assertEqual(result["delivery"],"responded")
@@ -127,17 +128,36 @@ def run(candidate,reg_package):
                                         self.assertEqual(call("checkin",scan,{"credential":reprint["credential"]},operation=op)["status"],"confirmed")
                                         with self.assertRaises(DomainError):desk.invoke(staff_tokens[0],reg_tokens[1],scope,"lookup",attendee,{},new_id())
                                         with self.assertRaises(DomainError):desk.invoke(staff_tokens[0],reg_tokens[0],EventScope(org,e2),"lookup",attendee,{},new_id())
-                                        refund=new_id()
-                                        self.assertEqual(call("refund-request",refund,{"payment_id":payment,"amount_minor":100})["status"],"requested")
-                                        self.assertEqual(call("refund-approve",refund,index=1)["status"],"approved")
-                                        self.assertEqual(call("refund-execute",refund)["status"],"settled")
-                                        self.assertEqual(call("finance",e1)["refunded_minor"],100)
                                         vendors=Vendors(authority);pool_vendor,application=new_id(),new_id()
                                         self.assertEqual(vendors.pool(staff_tokens[0].reveal_text(),scope,pool_vendor,"Synthetic fee",1,1000),"created")
                                         self.assertEqual(vendors.apply(staff_tokens[1].reveal_text(),scope,application,pool_vendor,"Synthetic vendor","dealer",1),"pending")
                                         self.assertEqual(vendors.review(staff_tokens[0].reveal_text(),scope,application,True),"approved")
                                         self.assertEqual(vendors.link_order(desk,staff_tokens[0],reg_tokens[0],scope,application,attendee,new_id(),new_id()),"reference-denied")
                                         self.assertEqual(vendors.link_order(desk,staff_tokens[0],reg_tokens[0],scope,application,attendee,order,new_id()),"reference-linked")
+                                        if finance_mode:
+                                            finance=StaffFinance(desk)
+                                            self.assertEqual(finance.reconciliation(staff_tokens[0],reg_tokens[0],scope)["report"]["net_minor"],1000)
+                                            self.assertEqual(finance.verify_vendor(staff_tokens[0],reg_tokens[0],scope,application),"eligible-review")
+                                            with self.assertRaises(DomainError):finance.verify_vendor(staff_tokens[0],reg_tokens[1],scope,application)
+                                        refund=new_id()
+                                        self.assertEqual(call("refund-request",refund,{"payment_id":payment,"amount_minor":100})["status"],"requested")
+                                        self.assertEqual(call("refund-approve",refund,index=1)["status"],"approved")
+                                        self.assertEqual(call("refund-execute",refund)["status"],"settled")
+                                        self.assertEqual(call("finance",e1)["refunded_minor"],100)
+                                        if finance_mode:
+                                            self.assertEqual(finance.verify_vendor(staff_tokens[0],reg_tokens[0],scope,application),"denied")
+                                            self.assertEqual(finance.reconciliation(staff_tokens[0],reg_tokens[0],scope)["report"]["net_minor"],900)
+                                            checks=staff.connection.execute("SELECT state,proof_sha256 FROM vendor_settlement_checks ORDER BY rowid").fetchall()
+                                            self.assertEqual([r[0] for r in checks],["eligible-review","denied"])
+                                            self.assertTrue(all(len(r[1])==64 for r in checks))
+                                            export=new_id()
+                                            self.assertEqual(call("export-request",export)["status"],"requested")
+                                            self.assertEqual(desk.invoke(staff_tokens[0],reg_tokens[0],scope,"export",export,{},new_id())["delivery"],"rejected")
+                                            self.assertEqual(call("export-approve",export,index=1)["status"],"approved")
+                                            roster=call("export",export)
+                                            self.assertEqual(set(roster["attendees"][0]),{"attendee_id","display_name"})
+                                            self.assertEqual(desk.invoke(staff_tokens[0],reg_tokens[0],scope,"export",export,{},new_id())["delivery"],"rejected")
+
                                         self.assertEqual(vendors.publish(staff_tokens[0].reveal_text(),scope,application),"settlement-verification-required")
                                         self.assertEqual(vendors.cancel(staff_tokens[0].reveal_text(),scope,application),"reg-reconciliation-required")
                                     finally:desk_server.shutdown();thread.join(3)
@@ -147,4 +167,4 @@ def run(candidate,reg_package):
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(DeskIntegration))
         sys.path.remove(str(reg));return 0 if result.wasSuccessful() else 1
 
-if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute(),Path(sys.argv[2]).absolute()))
+if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute(),Path(sys.argv[2]).absolute(),"--finance" in sys.argv[3:]))
