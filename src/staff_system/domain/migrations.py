@@ -38,6 +38,11 @@ MIGRATIONS = (
         "CREATE TABLE staff_reg_policy_events(id TEXT PRIMARY KEY, resource_id TEXT NOT NULL REFERENCES staff_reg_policy_receipts(resource_id), state TEXT NOT NULL CHECK(state IN ('pending','confirmed','rejected','unknown')), occurred_at INTEGER NOT NULL)",
         "CREATE INDEX staff_reg_receipts_scope ON staff_reg_policy_receipts(org_id,edition_id,state)",
     )),
+    Migration(6, "Staff desk consumer receipt and audit evidence", (
+        "CREATE TABLE staff_desk_receipts(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id),action TEXT NOT NULL,resource_id TEXT NOT NULL,request_sha256 TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','responded','rejected','unknown')),updated_at INTEGER NOT NULL,FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE staff_desk_events(id TEXT PRIMARY KEY,receipt_id TEXT NOT NULL REFERENCES staff_desk_receipts(id),state TEXT NOT NULL,occurred_at INTEGER NOT NULL)",
+        "CREATE INDEX staff_desk_scope ON staff_desk_receipts(org_id,edition_id,state)",
+    )),
 )
 
 
