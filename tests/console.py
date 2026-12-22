@@ -62,6 +62,10 @@ def run(candidate):
                             try:
                                 self.assertEqual(call("event-publish",{"revision":0}),(200,{"state":"published"}))
                                 self.assertEqual(call("directory",token=volunteer)[0],403)
+                                session=call("session-info",token=volunteer)[1]
+                                self.assertTrue(session["staff_mfa"]);self.assertEqual(session["scope_hints"],["staff.shift.read"])
+                                self.assertEqual(session["event_id"],event);self.assertEqual(session["role"],"volunteer")
+                                self.assertNotIn("subject",session);self.assertEqual(call("session-info",token=volunteer,s=wrong)[0],403)
                                 self.assertGreaterEqual(len(call("directory")[1]["items"]),4)
                                 shift=new_id()
                                 self.assertEqual(call("shift-create",{"shift_id":shift,"department":department,"name":"Synthetic shift","starts":"2027-01-01T00:00:00.000Z","ends":"2027-01-01T02:00:00.000Z","capacity":2})[0],200)

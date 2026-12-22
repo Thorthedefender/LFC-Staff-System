@@ -10,6 +10,7 @@ from ..integration.desk_client import RegDeskClient,StaffDesk,OPERATIONS
 from ..finance import StaffFinance
 from .commands import LOCAL,FIELDS
 from .views import program_admin,vendor_admin
+from .session import session_context
 
 
 class ConsoleProvider:
@@ -39,6 +40,7 @@ class ConsoleProvider:
                     if command=="invite-issue" and result is not None:
                         # Protected test receipt only, no external notification.
                         result={"membership_id":result.membership_id,"invitation":result.secret}
+                elif command=="session-info":result=session_context(authority,token,scope)
                 elif command=="event-publish":result=authority.publish_edition(token,scope,body["revision"])
                 elif command=="offboard":result=authority.offboard(token,scope,body["membership_id"])
                 elif command=="program-admin":result=program_admin(authority,token,scope)

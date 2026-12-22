@@ -74,6 +74,7 @@
       "name",
       "capacity"
     ],
+    "session-info": [],
     "shift-apply": [
       "shift"
     ],
@@ -126,5 +127,17 @@
   "path": "/staff/v1/orgs/{org_id}/events/{event_id}/console/{command}",
   "profile": "test",
   "provider": "LFC-Staff-System",
-  "version": "1.0.0"
+  "session_context_fields": [
+    "actor_id",
+    "org_id",
+    "event_id",
+    "event_label",
+    "event_state",
+    "role",
+    "scope_hints",
+    "issued_at_epoch",
+    "expires_at_epoch",
+    "staff_mfa"
+  ],
+  "version": "1.1.0"
 }

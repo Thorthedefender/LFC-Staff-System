@@ -29,6 +29,7 @@ LOCAL={
     "invite-issue":(Invitations,"issue",("request_id",)),
 }
 OTHER={
+    "session-info":(),
     "event-publish":("revision",),"offboard":("membership_id",),
     "program-admin":(),"vendor-admin":(),
     "incident-report":("incident","severity","summary","detail"),
