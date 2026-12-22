@@ -37,3 +37,6 @@ OTHER={
     "desk":("action","resource","body","operation_id"),"finance":(),"vendor-verify":("application",),
 }
 FIELDS={**{key:spec[2] for key,spec in LOCAL.items()},**OTHER}
+
+# Explicit native surface: additive read-only program and vendor projections.
+ANDROID_COMMANDS=frozenset(("session-info","shifts","shift-apply","desk","program-admin","vendor-admin"))
