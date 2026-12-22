@@ -1,0 +1,9 @@
+# Staff 011 — Authoritative Reg finance and settlement review
+
+Staff consumes the exact independently pinned Reg dev.13, additive desk API 1.1.0; preserves existing 1.0 consumer pin/API. Actual current Staff assigned role and separate same-actor Reg audience proof are checked, then owning Reg checks its own scope and permissions. Summary/reconciliation returns only the current authorized provider projection. Existing two-party refund and bounded one-time export use Reg owning authority. No duplicate ledger, local card handling, real funds or retained private roster response.
+
+Additive migration 11 records vendor settlement review with application/order reference, actor, delivery receipt ID, provider proof hash and as-of/check times, and a coarse outcome only. `eligible-review` requires exact Reg confirmed order, signed verified full capture matching Staff expected fee, zero refund and no pending refund, fresh same-order proof and authorized Staff vendor management. Partial/refunded/missing/tampered/stale proof denies or unknown. Paid public listing remains held even after a positive test proof: actual owner-approved fee policy, continuous refund/revalidation and publication release lifecycle not yet approved. Free listings remain unchanged.
+
+Tests `python tests/desk.py /path/to/candidate /path/to/pinned-reg-dev.13.pyz --finance` exercise actual independent TLS cross-provider finance, exact amount and link, current full capture, partial refund denial, scope/dual proof, receipt digest, two-party one-time export, previous refund/desk operations. Run original 1.0 test with pinned dev.10 and all previous Staff suites. Production finance/export/retention rules and UI target acceptance remain open.
+
+Rollback restore a verified migration-10 test snapshot with dev.12 package; never destructive downgrade against operational data. Synthetic-only, no actual payments/production/Actions.
