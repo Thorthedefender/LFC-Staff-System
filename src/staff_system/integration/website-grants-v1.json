@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "provider": "LFC-Staff-System",
+  "profile": "test",
+  "method": "GET",
+  "path": "/internal/v1/orgs/{org_id}/events/{event_id}/website-grants",
+  "authentication": "fresh staff API audience bearer with MFA; only own event grants",
+  "actions": ["website.content.edit","website.content.publish"],
+  "fields": ["org_id","event_id","actor_id","issuer","subject","as_of_epoch","expires_at_epoch","grants"],
+  "grant_fields": ["action","effect","expires_at"],
+  "consumer_requirements": "fresh projection every protected action, verify separate Website audience proof against exact issuer/subject/actor binding, evaluate Website provider policy, never cache or mirror Staff roles"
+}
