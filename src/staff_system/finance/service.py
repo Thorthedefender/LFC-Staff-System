@@ -9,7 +9,7 @@ from ..integration.desk_client import StaffDesk
 
 class StaffFinance:
     def __init__(self,desk):
-        if type(desk) is not StaffDesk or desk.client.api_version!="1.1.0":
+        if type(desk) is not StaffDesk or desk.client.api_version not in ("1.1.0","1.2.0"):
             raise DomainError("REG_FINANCE_CONTRACT_REQUIRED")
         self.desk,self.authority,self.store=desk,desk.authority,desk.store
 
