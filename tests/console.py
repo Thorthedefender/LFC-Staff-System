@@ -22,7 +22,8 @@ def run(candidate):
         from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.console import ConsoleProvider,ConsoleServer
-        from staff_system.console.commands import FIELDS,ANDROID_COMMANDS
+        from staff_system.console.commands import FIELDS,ANDROID_COMMANDS,ANDROID_ONLY_FIELDS
+        from staff_system.logistics.workboard import Workboard
 
         class ConsoleTests(unittest.TestCase):
             def test_actual_scoped_console_and_safety(self):
@@ -112,8 +113,8 @@ def run(candidate):
                                 native_admin=native.issue(authority.authenticate(admins[0]).subject," ".join(ADMIN_ACTIONS)).access
                                 fake_grant=native.issue(principal.subject,"staff.shift.read staff.program.manage staff.vendor.manage").access
                                 contract=json.loads((ROOT/"src/staff_system/console/android-console-v1.json").read_text())
-                                self.assertEqual(contract["version"],"1.1.0")
-                                self.assertEqual(contract["commands"],{k:list(FIELDS[k]) for k in ANDROID_COMMANDS})
+                                self.assertEqual(contract["version"],"1.2.0")
+                                self.assertEqual(contract["commands"],{k:list(({**FIELDS,**ANDROID_ONLY_FIELDS})[k]) for k in ANDROID_COMMANDS})
                                 # Read-only native management projections, fresh owning grants and exact scope.
                                 with ConsoleServer(native_provider,TlsServerPolicy(cert,key),profile="test") as nserver:
                                     nthread=Thread(target=nserver.serve_forever,daemon=True);nthread.start()
@@ -123,6 +124,29 @@ def run(candidate):
                                             with urllib.request.urlopen(req,context=ctx,timeout=3) as r:return r.status,json.load(r)
                                         except urllib.error.HTTPError as exc:return exc.code,json.load(exc)
                                     try:
+                                        # Real owning tasks, current membership and same-scope native revisioned transition.
+                                        member=store.connection.execute("SELECT id FROM staff_memberships WHERE actor_id=? AND org_id=? AND edition_id=?",(principal.actor_id,org,event)).fetchone()[0]
+                                        admin_actor=authority.authenticate(admins[0]).actor_id
+                                        other_member=store.connection.execute("SELECT id FROM staff_memberships WHERE actor_id=? AND org_id=? AND edition_id=?",(admin_actor,org,event)).fetchone()[0]
+                                        task,another=new_id(),new_id()
+                                        board=Workboard(authority)
+                                        self.assertEqual(board.create_task(admins[0],scope,task,department,member,"Synthetic volunteer task"),"assigned")
+                                        self.assertEqual(board.create_task(admins[0],scope,another,department,other_member,"Synthetic management task"),"assigned")
+                                        notice=new_id();self.assertEqual(board.announce(admins[0],scope,notice,"Synthetic notice","Fixture only"),"published")
+                                        code,dashboard=ncall("operations-dashboard",native_token);self.assertEqual(code,200)
+                                        self.assertEqual({r["id"] for r in dashboard["tasks"]},{task});self.assertEqual(dashboard["announcements"][0]["id"],notice);self.assertEqual(dashboard["inventory"],[])
+                                        self.assertEqual({r["id"] for r in ncall("operations-dashboard")[1]["tasks"]},{task,another})
+                                        self.assertEqual(ncall("operations-dashboard",admins[0])[0],403)
+                                        self.assertEqual(ncall("operations-dashboard",native_token,s=wrong)[0],403)
+                                        def advance(token,task_id,revision,target):return ncall("task-advance",token,body={"task":task_id,"expected":revision,"target":target})
+                                        self.assertEqual(advance(native_token,another,0,"in-progress")[0],403)
+                                        self.assertEqual(advance(native_token,task,0,"cancelled")[0],403)
+                                        self.assertEqual(advance(native_token,task,0,"completed")[0],409)
+                                        self.assertEqual(advance(native_token,task,0,"in-progress"),(200,{"state":"in-progress"}))
+                                        self.assertEqual(advance(native_token,task,0,"in-progress")[0],409)
+                                        self.assertEqual(advance(native_token,task,1,"completed"),(200,{"state":"completed"}))
+                                        self.assertEqual(advance(native_admin,another,0,"cancelled"),(200,{"state":"cancelled"}))
+                                        self.assertEqual(advance(admins[0],task,2,"cancelled")[0],403)
                                         self.assertEqual(ncall("program-admin")[1]["rooms"][0]["id"],room)
                                         self.assertEqual(ncall("vendor-admin"),(200,{"applications":[],"truncated":False}))
                                         for command in ("program-admin","vendor-admin"):
