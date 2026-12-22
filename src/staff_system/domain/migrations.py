@@ -60,6 +60,16 @@ MIGRATIONS = (
         "CREATE TABLE staff_incident_history(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,incident_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id),state TEXT NOT NULL CHECK(state IN ('reported','triaged','escalated','resolved')),revision INTEGER NOT NULL,occurred_at INTEGER NOT NULL,UNIQUE(incident_id,revision),FOREIGN KEY(org_id,edition_id,incident_id) REFERENCES staff_incidents(org_id,edition_id,id))",
         "CREATE INDEX staff_incidents_queue ON staff_incidents(org_id,edition_id,state,created_at)",
     )),
+    Migration(10, "Inventory, equipment checkout, workboard and announcements", (
+        "CREATE TABLE logistics_items(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,department_id TEXT NOT NULL,name TEXT NOT NULL,total INTEGER NOT NULL CHECK(total>0),UNIQUE(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,department_id) REFERENCES departments(org_id,edition_id,id))",
+        "CREATE TABLE logistics_loans(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,item_id TEXT NOT NULL,membership_id TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity>0),state TEXT NOT NULL CHECK(state IN ('checked-out','returned')),checked_at INTEGER NOT NULL,returned_at INTEGER,FOREIGN KEY(org_id,edition_id,item_id) REFERENCES logistics_items(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+        "CREATE TABLE logistics_tasks(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,department_id TEXT NOT NULL,assignee_id TEXT NOT NULL,title TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('assigned','in-progress','completed','cancelled')),revision INTEGER NOT NULL CHECK(revision>=0),UNIQUE(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,department_id) REFERENCES departments(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,assignee_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+        "CREATE TABLE logistics_task_history(task_id TEXT NOT NULL,revision INTEGER NOT NULL,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id),state TEXT NOT NULL,occurred_at INTEGER NOT NULL,PRIMARY KEY(task_id,revision),FOREIGN KEY(org_id,edition_id,task_id) REFERENCES logistics_tasks(org_id,edition_id,id))",
+        "CREATE TABLE logistics_announcements(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,author TEXT NOT NULL REFERENCES staff_identities(actor_id),state TEXT NOT NULL CHECK(state IN ('published','retracted')),occurred_at INTEGER NOT NULL,FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE INDEX logistics_loans_item ON logistics_loans(item_id,state)",
+        "CREATE INDEX logistics_tasks_scope ON logistics_tasks(org_id,edition_id,assignee_id)",
+        "CREATE INDEX logistics_announcements_scope ON logistics_announcements(org_id,edition_id,state)",
+    )),
 )
 
 

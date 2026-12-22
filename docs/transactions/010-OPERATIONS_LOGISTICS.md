@@ -1,0 +1,12 @@
+# Staff 010 — Event operations logistics
+
+Test-profile, owning services and actual local TLS API. Additive migration 10 covers inventory, quantity checkout/return, staff workboard and announcements. Existing Foundation dev.18 action vocabulary remains exact: event-scoped inventory management, shift operations management and shift read. Two-party department lead role already provides the management actions; current proof and persisted grants are required. Department records and assignees must belong to the same event. Department-specific grant partition is not introduced by this increment.
+
+- Inventory immutable initial quantity; checkout uses atomic owning transactions, bounded quantities, idempotent loan ID and active scoped membership. Return is replay-safe, including after closure and staff offboarding. Real inventory adjustment, damaged/lost equipment and physical custody policies remain owner gates.
+- Task creation and cancellation require shift manage; current scoped assignee can advance only own task using shift read and ownership. Revision checks and append-only history preserve mutations; manager actions use Foundation audit.
+- Internal announcements publish/retract only with shift management; ordinary scoped shift readers get current announcements, own tasks and no inventory unless specifically granted. Operations dashboard is bounded, excludes private incident/financial data and identity proofs. No public notices or external sends.
+- Actual bearer-authenticated test loopback HTTPS GET dashboard and POST commands. Strict exact route/fields/framing, no cookies, no secrets in logs; backend validates each action. Versioned interface manifest `src/staff_system/logistics/logistics-v1.json`. Server is an explicit test adapter; Website presentation, production certificates/issuer, pagination beyond bounded dashboard and actual owner role policy remain gates.
+
+Local `python tests/logistics.py /path/to/candidate` verifies actual provider storage, grant and ownership denial, cross-event isolation, atomic concurrent last-item checkout, replays, revision, announcement withdrawal, revoked staff and actual TLS/manifest request checks. All existing Staff tests, reproducible zipapp and exact independent branch/main validation required.
+
+Rollback: restore a verified pre-migration-10 backup with dev.10 package, not a destructive schema downgrade. Synthetic-only input; no production deployment, external actions or final product acceptance.
