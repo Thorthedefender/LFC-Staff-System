@@ -1,0 +1,96 @@
+"""Actual owning Staff console HTTPS; scoped operations, restricted incidents."""
+import os,json,sys,tempfile,ssl,urllib.request,urllib.error,subprocess,unittest
+from pathlib import Path
+from threading import Thread
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"src"))
+from staff_system.bootstrap import verified_foundation
+
+
+def run(candidate):
+    with verified_foundation(candidate):
+        from lfc_foundation.config import Config
+        from lfc_foundation.data import LocalStore,StoreConfig
+        from lfc_foundation.identity import TrustPolicy,SyntheticAuthority
+        from lfc_foundation.security import SecretValue,TlsServerPolicy
+        from lfc_foundation.values import new_id,encode_canonical
+        from staff_system.domain import EventScope,StaffRepository,migrate
+        from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
+        from staff_system.identity.directory import ADMIN_ACTIONS
+        from staff_system.console import ConsoleProvider,ConsoleServer
+        from staff_system.console.commands import FIELDS
+
+        class ConsoleTests(unittest.TestCase):
+            def test_actual_scoped_console_and_safety(self):
+                with tempfile.TemporaryDirectory() as temp:
+                    root=Path(temp)
+                    with LocalStore(StoreConfig(root,"LFC-Staff-System","test")) as store:
+                        migrate(store);repo=StaffRepository(store)
+                        org,con,venue,event,other,department=[new_id() for _ in range(6)]
+                        scope=EventScope(org,event);wrong=EventScope(org,other)
+                        repo.create_organization(org,"Synthetic org");repo.create_convention(org,con,"Synthetic con");repo.create_venue(org,venue,"Synthetic venue")
+                        for s in (scope,wrong):repo.create_edition(s,con,venue,"Synthetic event","2027-01-01T00:00:00.000Z","2027-01-02T00:00:00.000Z")
+                        repo.create_department(scope,department,"Synthetic ops")
+                        trust=TrustPolicy("https://staff.synthetic.invalid","lfc-staff-api","staff",staff_acr="urn:lfc:test:mfa")
+                        issuer=SyntheticAuthority(Config(profile="test"),trust,clock=lambda:1000)
+                        authority=StaffAuthority(store,trust,issuer,clock=lambda:1000);inv=Invitations(authority);admins=[]
+                        for _ in range(2):
+                            subject=new_id();seed_test_operator(store,trust,scope,subject,new_id(),2000)
+                            admins.append(issuer.issue(subject," ".join(ADMIN_ACTIONS)).access)
+                        def grant(role,actions):
+                            subject=new_id();req=inv.request(admins[0],scope,subject,role,1800)
+                            self.assertEqual(inv.approve(admins[1],scope,req),"approved")
+                            invitation=inv.issue(admins[0],scope,req)
+                            token=issuer.issue(subject,actions).access
+                            self.assertEqual(inv.accept(invitation.secret,token),"accepted")
+                            return token
+                        volunteer=grant("volunteer","staff.shift.read staff.incident.read staff.program.manage")
+                        safety=grant("safety-handler","staff.incident.read staff.incident.manage")
+                        cert,key=root/"cert.pem",root/"key.pem"
+                        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-console","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
+                        provider=ConsoleProvider(root,trust,issuer,profile="test",clock=lambda:1000,incident_keys={(org,event):SecretValue(os.urandom(32))})
+                        ctx=ssl.create_default_context(cafile=str(cert))
+                        self.assertEqual(json.loads((ROOT/"src/staff_system/console/console-v1.json").read_text())["commands"],{k:list(v) for k,v in FIELDS.items()})
+                        with ConsoleServer(provider,TlsServerPolicy(cert,key),profile="test") as server:
+                            thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+                            def call(command,body=None,token=admins[0],s=scope):
+                                req=urllib.request.Request(f"https://127.0.0.1:{server.server_port}/staff/v1/orgs/{s.org_id}/events/{s.edition_id}/console/{command}",
+                                    data=encode_canonical(body or {}),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+                                try:
+                                    with urllib.request.urlopen(req,context=ctx,timeout=3) as r:return r.status,json.load(r)
+                                except urllib.error.HTTPError as exc:return exc.code,json.load(exc)
+                            try:
+                                self.assertEqual(call("event-publish",{"revision":0}),(200,{"state":"published"}))
+                                self.assertEqual(call("directory",token=volunteer)[0],403)
+                                self.assertGreaterEqual(len(call("directory")[1]["items"]),4)
+                                shift=new_id()
+                                self.assertEqual(call("shift-create",{"shift_id":shift,"department":department,"name":"Synthetic shift","starts":"2027-01-01T00:00:00.000Z","ends":"2027-01-01T02:00:00.000Z","capacity":2})[0],200)
+                                self.assertEqual(call("shifts",token=volunteer)[1]["items"][0]["id"],shift)
+                                self.assertEqual(call("program-admin",token=volunteer)[0],403)
+                                room=new_id()
+                                self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10})[0],200)
+                                self.assertEqual(call("program-admin")[1]["rooms"][0]["id"],room)
+                                self.assertEqual(call("program-admin",s=wrong)[0],403)
+                                incident=new_id()
+                                self.assertEqual(call("incident-report",{"incident":incident,"severity":"critical","summary":"Synthetic restricted","detail":"Fixture only"},token=volunteer),(200,{"state":"reported"}))
+                                self.assertEqual(call("incident-read",{"incident":incident},token=volunteer)[0],403)
+                                self.assertEqual(call("incident-read",{"incident":incident})[0],403)
+                                self.assertEqual(call("incident-read",{"incident":incident},token=safety)[1]["summary"],"Synthetic restricted")
+                                self.assertEqual(call("incident-transition",{"incident":incident,"revision":0,"target":"triaged"},token=safety)[1]["state"],"triaged")
+                                self.assertEqual(call("incident-queue",{"limit":5},token=safety)[1]["incidents"][0]["state"],"triaged")
+                                subject=new_id()
+                                request=call("invite-request",{"subject":subject,"role":"editor","expires":1800})[1]["request_id"]
+                                self.assertEqual(call("invite-approve",{"request_id":request})[0],403)
+                                self.assertEqual(call("invite-approve",{"request_id":request},token=admins[1])[1]["state"],"approved")
+                                invitation=call("invite-issue",{"request_id":request})[1]
+                                self.assertIn("invitation",invitation)
+                                self.assertEqual(inv.accept(invitation["invitation"],issuer.issue(subject,"website.content.edit").access),"accepted")
+                                self.assertEqual(call("finance")[0],503)
+                                self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10,"extra":1})[0],400)
+                            finally:server.shutdown();thread.join(3)
+
+        result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ConsoleTests))
+        return 0 if result.wasSuccessful() else 1
+
+
+if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute()))

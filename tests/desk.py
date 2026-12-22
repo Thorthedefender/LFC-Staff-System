@@ -137,6 +137,27 @@ def run(candidate,reg_package,finance_mode=False):
                                         if finance_mode:
                                             finance=StaffFinance(desk)
                                             self.assertEqual(finance.reconciliation(staff_tokens[0],reg_tokens[0],scope)["report"]["net_minor"],1000)
+                                            from staff_system.console import ConsoleProvider,ConsoleServer
+                                            import urllib.request,urllib.error,ssl,json
+                                            from lfc_foundation.values import encode_canonical
+                                            gateway=ConsoleProvider(staff_root,staff_trust,staff_issuer,profile="test",clock=lambda:now,
+                                                reg_trust=reg_trust,reg_introspector=reg_issuer,reg_client=desk.client)
+                                            with ConsoleServer(gateway,TlsServerPolicy(cert,key),profile="test") as gateway_server:
+                                                gt=Thread(target=gateway_server.serve_forever,daemon=True);gt.start()
+                                                def console(action,body=None,reg_index=0):
+                                                    req=urllib.request.Request(f"https://127.0.0.1:{gateway_server.server_port}/staff/v1/orgs/{org}/events/{e1}/console/{action}",
+                                                        data=encode_canonical(body or {}),headers={"Authorization":"Bearer "+staff_tokens[0].reveal_text(),
+                                                        "X-LFC-Reg-Proof":reg_tokens[reg_index].reveal_text(),"Content-Type":"application/json"})
+                                                    try:
+                                                        with urllib.request.urlopen(req,context=ssl.create_default_context(cafile=str(cert)),timeout=3) as r:return r.status,json.load(r)
+                                                    except urllib.error.HTTPError as exc:return exc.code,json.load(exc)
+                                                try:
+                                                    self.assertEqual(console("finance")[1]["report"]["net_minor"],1000)
+                                                    self.assertEqual(console("finance",reg_index=1)[0],403)
+                                                    result=console("desk",{"action":"lookup","resource":attendee,"body":{},"operation_id":new_id()})
+                                                    self.assertEqual(result[1]["result"]["attendee_id"],attendee)
+                                                finally:gateway_server.shutdown();gt.join(3)
+
                                             self.assertEqual(finance.verify_vendor(staff_tokens[0],reg_tokens[0],scope,application),"eligible-review")
                                             with self.assertRaises(DomainError):finance.verify_vendor(staff_tokens[0],reg_tokens[1],scope,application)
                                         refund=new_id()

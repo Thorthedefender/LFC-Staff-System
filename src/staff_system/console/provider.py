@@ -1,0 +1,74 @@
+"""Actual Staff owning console API; fresh provider action checks remain mandatory."""
+from pathlib import Path
+from time import time
+from lfc_foundation.data import LocalStore,StoreConfig,DataError
+from lfc_foundation.security import SecretValue
+from ..domain import DomainError,EventScope,verify_schema
+from ..identity import StaffAuthority
+from ..incidents import Incidents
+from ..integration.desk_client import RegDeskClient,StaffDesk,OPERATIONS
+from ..finance import StaffFinance
+from .commands import LOCAL,FIELDS
+from .views import program_admin,vendor_admin
+
+
+class ConsoleProvider:
+    def __init__(self,root:Path,trust,introspector,*,profile,clock=time,reg_trust=None,reg_introspector=None,reg_client=None,incident_keys=None):
+        if profile!="test" or not isinstance(root,Path) or not root.is_absolute() or trust.realm!="staff":
+            raise DomainError("TEST_CONSOLE_REQUIRED")
+        if reg_client is not None and (type(reg_client) is not RegDeskClient or reg_client.api_version!="1.1.0" or reg_trust is None or reg_introspector is None):
+            raise DomainError("REG_CONSOLE_CONFIG_INVALID")
+        self.root,self.trust,self.introspector,self.clock=root,trust,introspector,clock
+        self.reg_trust,self.reg_introspector,self.reg_client=reg_trust,reg_introspector,reg_client
+        self.keys=incident_keys or {}
+
+    def invoke(self,token,reg_token,org,event,command,body):
+        if command not in FIELDS or type(body) is not dict or set(body)!=set(FIELDS[command]):
+            return 400,{"code":"INVALID_REQUEST"}
+        if not (self.root/"staff.sqlite3").is_file():return 503,{"code":"UNAVAILABLE"}
+        try:
+            scope=EventScope(org,event)
+            with LocalStore(StoreConfig(self.root,"LFC-Staff-System","test")) as store:
+                if not verify_schema(store):return 503,{"code":"UNAVAILABLE"}
+                authority=StaffAuthority(store,self.trust,self.introspector,clock=self.clock)
+                if command in LOCAL:
+                    cls,method,fields=LOCAL[command]
+                    result=getattr(cls(authority),method)(token,scope,*(body[k] for k in fields))
+                    if command=="invite-request" and type(result) is str and len(result)==36:
+                        result={"request_id":result,"state":"pending"}
+                    if command=="invite-issue" and result is not None:
+                        # Protected test receipt only, no external notification.
+                        result={"membership_id":result.membership_id,"invitation":result.secret}
+                elif command=="event-publish":result=authority.publish_edition(token,scope,body["revision"])
+                elif command=="offboard":result=authority.offboard(token,scope,body["membership_id"])
+                elif command=="program-admin":result=program_admin(authority,token,scope)
+                elif command=="vendor-admin":result=vendor_admin(authority,token,scope)
+                elif command.startswith("incident-"):
+                    key=self.keys.get((org,event))
+                    if type(key) is not SecretValue:return 503,{"code":"UNAVAILABLE"}
+                    incidents=Incidents(authority,scope,key)
+                    if command=="incident-report":result=incidents.report(token,body["incident"],body["severity"],body["summary"],body["detail"])
+                    elif command=="incident-read":result=incidents.read(token,body["incident"])
+                    elif command=="incident-queue":result={"incidents":incidents.queue(token,limit=body["limit"])}
+                    else:result=incidents.transition(token,body["incident"],body["revision"],body["target"])
+                else:
+                    if self.reg_client is None:return 503,{"code":"REG_UNAVAILABLE"}
+                    if type(reg_token) is not str or not reg_token:return 403,{"code":"REG_PROOF_REQUIRED"}
+                    st,rt=SecretValue(token.encode()),SecretValue(reg_token.encode())
+                    desk=StaffDesk(authority,self.reg_trust,self.reg_introspector,self.reg_client)
+                    if command=="desk":
+                        if body["action"] not in OPERATIONS:return 400,{"code":"INVALID_REQUEST"}
+                        result=desk.invoke(st,rt,scope,body["action"],body["resource"],body["body"],body["operation_id"])
+                    elif command=="finance":result=StaffFinance(desk).reconciliation(st,rt,scope)
+                    else:result=StaffFinance(desk).verify_vendor(st,rt,scope,body["application"])
+                if result is None:return 404,{"code":"NOT_FOUND"}
+                if result=="denied":return 403,{"code":"DENIED"}
+                if type(result) is list:result={"items":result}
+                if type(result) is str:result={"state":result}
+                return 200,result
+        except DomainError as exc:
+            return (403,{"code":"DENIED"}) if "DENIED" in str(exc) else (400,{"code":"INVALID_REQUEST"})
+        except DataError as exc:
+            if isinstance(exc.__cause__,DomainError) and "DENIED" in str(exc.__cause__):return 403,{"code":"DENIED"}
+            return 503,{"code":"UNAVAILABLE"}
+        except (ValueError,TypeError,KeyError):return 400,{"code":"INVALID_REQUEST"}

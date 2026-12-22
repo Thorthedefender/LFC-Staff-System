@@ -1,0 +1,130 @@
+{
+  "authentication": "fresh staff audience bearer; delegated Reg commands also require separate exact same-actor Reg proof",
+  "commands": {
+    "desk": [
+      "action",
+      "resource",
+      "body",
+      "operation_id"
+    ],
+    "directory": [],
+    "event-publish": [
+      "revision"
+    ],
+    "finance": [],
+    "incident-queue": [
+      "limit"
+    ],
+    "incident-read": [
+      "incident"
+    ],
+    "incident-report": [
+      "incident",
+      "severity",
+      "summary",
+      "detail"
+    ],
+    "incident-transition": [
+      "incident",
+      "revision",
+      "target"
+    ],
+    "invite-approve": [
+      "request_id"
+    ],
+    "invite-issue": [
+      "request_id"
+    ],
+    "invite-request": [
+      "subject",
+      "role",
+      "expires"
+    ],
+    "offboard": [
+      "membership_id"
+    ],
+    "panel-apply": [
+      "application",
+      "title",
+      "description",
+      "minutes"
+    ],
+    "panel-cancel": [
+      "item_id",
+      "revision"
+    ],
+    "panel-publish": [
+      "item_id",
+      "revision"
+    ],
+    "panel-review": [
+      "application",
+      "approve"
+    ],
+    "panel-schedule": [
+      "item_id",
+      "application",
+      "room",
+      "starts",
+      "ends"
+    ],
+    "program-admin": [],
+    "room-create": [
+      "room_id",
+      "name",
+      "capacity"
+    ],
+    "shift-apply": [
+      "shift"
+    ],
+    "shift-assign": [
+      "shift",
+      "member"
+    ],
+    "shift-create": [
+      "shift_id",
+      "department",
+      "name",
+      "starts",
+      "ends",
+      "capacity"
+    ],
+    "shift-review": [
+      "request_id",
+      "approve"
+    ],
+    "shifts": [],
+    "vendor-admin": [],
+    "vendor-apply": [
+      "application",
+      "pool",
+      "name",
+      "kind",
+      "booths"
+    ],
+    "vendor-cancel": [
+      "application"
+    ],
+    "vendor-pool": [
+      "pool",
+      "name",
+      "capacity",
+      "fee"
+    ],
+    "vendor-publish": [
+      "application"
+    ],
+    "vendor-review": [
+      "application",
+      "approve"
+    ],
+    "vendor-verify": [
+      "application"
+    ]
+  },
+  "method": "POST",
+  "path": "/staff/v1/orgs/{org_id}/events/{event_id}/console/{command}",
+  "profile": "test",
+  "provider": "LFC-Staff-System",
+  "version": "1.0.0"
+}
