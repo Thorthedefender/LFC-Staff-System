@@ -97,6 +97,22 @@ def run(candidate):
                                 invitation=call("invite-issue",{"request_id":request})[1]
                                 self.assertIn("invitation",invitation)
                                 self.assertEqual(inv.accept(invitation["invitation"],issuer.issue(subject,"website.content.edit").access),"accepted")
+                                from staff_system.identity.native_staff import STAFF_ANDROID
+                                native_trust=TrustPolicy(trust.issuer,STAFF_ANDROID,"staff",staff_acr=trust.staff_acr)
+                                native=SyntheticAuthority(Config(profile="test"),native_trust,clock=lambda:1000)
+                                principal=authority.authenticate(volunteer)
+                                native_token=native.issue(principal.subject,"staff.shift.read").access
+                                class TwoAudience:
+                                    def inspect(self,token):
+                                        row=native.inspect(token);row["aud"]=[STAFF_ANDROID,trust.audience];return row
+                                native_provider=ConsoleProvider(root,native_trust,native,profile="test",clock=lambda:1000)
+                                self.assertEqual(native_provider.invoke(native_token,None,org,event,"session-info",{})[0],200)
+                                self.assertEqual(native_provider.invoke(volunteer,None,org,event,"session-info",{})[0],403)
+                                self.assertEqual(native_provider.invoke(native_token,None,org,event,"directory",{})[0],404)
+                                ambiguous=ConsoleProvider(root,native_trust,TwoAudience(),profile="test",clock=lambda:1000)
+                                self.assertEqual(ambiguous.invoke(native_token,None,org,event,"session-info",{})[0],403)
+                                legacy=ConsoleProvider(root,trust,TwoAudience(),profile="test",clock=lambda:1000)
+                                self.assertEqual(legacy.invoke(native_token,None,org,event,"session-info",{})[0],403)
                                 self.assertEqual(call("finance")[0],503)
                                 self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10,"extra":1})[0],400)
                                 context=BackupContext("LFC-Staff-System",new_id(),"2027-01-01T00:00:00.000Z",VERSION,schema_digest(store.connection))

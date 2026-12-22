@@ -6,6 +6,7 @@ from lfc_foundation.security import SecretValue
 from lfc_foundation.offline import QueueOperation,SyncUnavailable,OfflineError
 from ..domain import EventScope,DomainError,verify_schema
 from ..identity import StaffAuthority
+from ..identity.native_staff import STAFF_ANDROID,REG_ANDROID,ANDROID_ROUTE,LEGACY_ROUTE,ScopedAudienceProof
 from .client import StaffOffline,RegOfflineClient
 from .protocol import parse_lease,verify_bundle
 
@@ -15,7 +16,10 @@ class OfflineGateway:
     def __init__(self,root,staff_trust,staff_introspector,reg_trust,reg_introspector,client,public_key,*,profile,clock=time):
         if profile!="test" or not isinstance(root,Path) or not root.is_absolute() or type(client) is not RegOfflineClient:
             raise DomainError("TEST_OFFLINE_GATEWAY_REQUIRED")
-        self.root,self.st,self.si,self.rt,self.ri,self.client,self.key,self.clock=root,staff_trust,staff_introspector,reg_trust,reg_introspector,client,public_key,clock
+        self.route=ANDROID_ROUTE if staff_trust.audience==STAFF_ANDROID else LEGACY_ROUTE
+        native=self.route==ANDROID_ROUTE
+        if client.native!=native or (reg_trust.audience==REG_ANDROID)!=native:raise DomainError("OFFLINE_CLIENT_LANE_DENIED")
+        self.root,self.st,self.si,self.rt,self.ri,self.client,self.key,self.clock=root,staff_trust,ScopedAudienceProof(staff_trust,staff_introspector,STAFF_ANDROID),reg_trust,ScopedAudienceProof(reg_trust,reg_introspector,REG_ANDROID),client,public_key,clock
     def invoke(self,staff,reg,org,event,device,command,body):
         if not staff or not reg:return 403,{"code":"PROOFS_REQUIRED"}
         if command not in FIELDS or type(body) is not dict or set(body)!=set(FIELDS[command]):return 400,{"code":"INVALID_REQUEST"}

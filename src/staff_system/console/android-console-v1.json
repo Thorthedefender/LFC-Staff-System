@@ -1,0 +1,40 @@
+{
+  "authentication": "exclusive native staff MFA proof; Reg proof required for admission desk, same actor/issuer/subject; exact event grants",
+  "commands": {
+    "session-info": [],
+    "shifts": [],
+    "shift-apply": [
+      "shift"
+    ],
+    "desk": [
+      "action",
+      "resource",
+      "body",
+      "operation_id"
+    ]
+  },
+  "method": "POST",
+  "path": "/android-staff/v1/orgs/{org_id}/events/{event_id}/console/{command}",
+  "profile": "test",
+  "provider": "LFC-Staff-System",
+  "session_context_fields": [
+    "actor_id",
+    "org_id",
+    "event_id",
+    "event_label",
+    "event_state",
+    "role",
+    "scope_hints",
+    "issued_at_epoch",
+    "expires_at_epoch",
+    "staff_mfa"
+  ],
+  "version": "1.0.0",
+  "staff_audience": "lfc-staff-android-api",
+  "reg_audience": "lfc-reg-android-staff-api",
+  "desk_allowed_actions": [
+    "lookup",
+    "checkin",
+    "reissue"
+  ]
+}

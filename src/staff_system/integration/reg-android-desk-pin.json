@@ -1,0 +1,8 @@
+{
+  "provider": "LFC-Reg-System",
+  "version": "0.1.0-dev.19",
+  "source_commit": "b8cc4e74143c44a5fd2eb6ef682151da5a368873",
+  "artifact_sha256": "aea36be6bfe2bbf95f0eb4e36aced59109bbcbae2ae3cbd0dead2bdb8d718055",
+  "contract_sha256": "98fea764f174d57893ccdd6d6490387d22ac926b2ade00e827f0abf92130aaff",
+  "status": "development-only"
+}

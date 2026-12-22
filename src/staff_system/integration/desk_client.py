@@ -1,7 +1,7 @@
 """Staff-owned desk presentation/service client through verified Reg API only."""
 from hashlib import sha256
 from importlib.resources import files
-import json
+import json,re
 from lfc_foundation.communication import ApiClient,HttpTransport,RetryPolicy,CommunicationError
 from lfc_foundation.contracts import compile_contract,validate_payload,negotiate
 from lfc_foundation.identity import IdentityValidator,IdentityError
@@ -9,6 +9,7 @@ from lfc_foundation.permissions import ProviderPolicy,Resource,RequestScope
 from lfc_foundation.security import SecretValue,TlsClientPolicy
 from lfc_foundation.values import new_id,parse_id,encode_canonical
 from ..domain import DomainError
+from ..identity.native_staff import ANDROID_ROUTE,LEGACY_ROUTE
 
 OPERATIONS={
     "lookup":("lookupAttendee","reg.attendee.lookup","attendee"),
@@ -32,22 +33,29 @@ REPLAY_SAFE={"checkin","reissue","refund-request","refund-execute","export-reque
 
 
 class RegDeskClient:
-    def __init__(self,origin,tls:TlsClientPolicy,*,profile,api_version="1.0.0"):
+    def __init__(self,origin,tls:TlsClientPolicy,*,profile,api_version="1.0.0",native=False):
         if profile!="test" or type(tls) is not TlsClientPolicy:raise DomainError("TEST_DESK_CLIENT_REQUIRED")
         self.client=ApiClient(HttpTransport(origin,tls_policy=tls),retry=RetryPolicy(attempts=2,base_delay=0.01,max_delay=0.02))
         if api_version not in ("1.0.0","1.1.0","1.2.0"):raise DomainError("DESK_VERSION_UNSUPPORTED")
-        self.api_version=api_version
+        if type(native) is not bool or (native and (api_version!="1.2.0" or not re.fullmatch(r"https://127\.0\.0\.1:[0-9]{1,5}",origin))):raise DomainError("NATIVE_DESK_CONFIG_DENIED")
+        self.api_version=api_version;self.native=native;self.route=ANDROID_ROUTE if native else LEGACY_ROUTE
         package=files("staff_system.integration")
         pinned={"1.0.0":("reg-desk-pin.json","reg-desk-v1.json"),"1.1.0":("reg-finance-pin.json","reg-desk-v1.1.json"),
                 "1.2.0":("reg-privacy-pin.json","reg-desk-v1.2.json")}[api_version]
         pin=json.loads(package.joinpath(pinned[0]).read_bytes())
         raw=package.joinpath(pinned[1]).read_bytes()
         if sha256(raw).hexdigest()!=pin["contract_sha256"]:raise DomainError("DESK_CONTRACT_MISMATCH")
+        if native:
+            manifest=package.joinpath("reg-android-desk-v1.json").read_bytes();native_pin=json.loads(package.joinpath("reg-android-desk-pin.json").read_bytes())
+            if sha256(manifest).hexdigest()!=native_pin["contract_sha256"]:raise DomainError("NATIVE_DESK_CONTRACT_MISMATCH")
+            self.native_commands=frozenset(json.loads(manifest)["allowed_actions"])
+            if self.native_commands!=frozenset(("lookup","checkin","reissue")):raise DomainError("NATIVE_DESK_CONTRACT_MISMATCH")
         self.contract=compile_contract(json.loads(raw))
         if self.contract.provider!="LFC-Reg-System" or not negotiate(self.contract,major=1,tested_versions=[pin["api_version"]],required_capabilities=["reg.desk","reg.badge.checkin"])["compatible"]:
             raise DomainError("DESK_CONTRACT_MISMATCH")
 
     def validate(self,action,body):
+        if self.native and action not in self.native_commands:raise DomainError("NATIVE_DESK_OPERATION_DENIED")
         if action not in OPERATIONS or (self.api_version=="1.0.0" and action in ("settlement-status","reconciliation")) or (self.api_version!="1.2.0" and action in ("privacy-queue","privacy-review")):raise DomainError("DESK_OPERATION_INVALID")
         op=self.contract.operation(OPERATIONS[action][0]);validate_payload(op.request[1],body);return op
 
@@ -55,7 +63,7 @@ class RegDeskClient:
         op=self.validate(action,body)
         idempotent=action in REPLAY_SAFE
         key=body["request_id"] if action=="reissue" else resource if idempotent else None
-        result=self.client.request("POST",f"/staff/v1/orgs/{scope.org_id}/events/{scope.edition_id}/{action}/{resource}",payload=body,
+        result=self.client.request("POST",f"/{self.route}/v1/orgs/{scope.org_id}/events/{scope.edition_id}/{action}/{resource}",payload=body,
             authorization="Bearer "+token.reveal_text(),idempotency_key=key,provider_idempotent=idempotent,timeout=3).value
         validate_payload(op.responses["200"],result)
         return result

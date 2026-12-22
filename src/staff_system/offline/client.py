@@ -9,17 +9,21 @@ from lfc_foundation.security import SecretValue,TlsClientPolicy
 from lfc_foundation.values import parse_id
 from lfc_foundation.offline import SyncOutcome,SyncUnavailable,OfflineError
 from ..domain import DomainError
+from ..identity.native_staff import ANDROID_ROUTE,LEGACY_ROUTE
 from .protocol import parse_lease,verify_bundle
 
 ACTION="reg.badge.checkin"
 
 
 class RegOfflineClient:
-    def __init__(self,origin,tls,*,profile):
+    def __init__(self,origin,tls,*,profile,native=False):
         if profile!="test" or type(tls) is not TlsClientPolicy or not re.fullmatch(r"https://127\.0\.0\.1:[0-9]{1,5}",origin):
             raise DomainError("TEST_REG_OFFLINE_REQUIRED")
+        if type(native) is not bool:raise DomainError("INVALID_CLIENT_LANE")
+        self.native=native;self.route=ANDROID_ROUTE if native else LEGACY_ROUTE
         package=files("staff_system.offline")
-        raw=package.joinpath("reg-offline-v1.json").read_bytes();pin=json.loads(package.joinpath("reg-offline-pin.json").read_bytes())
+        manifest_name,pin_name=("reg-android-offline-v1.json","reg-android-offline-pin.json") if native else ("reg-offline-v1.json","reg-offline-pin.json")
+        raw=package.joinpath(manifest_name).read_bytes();pin=json.loads(package.joinpath(pin_name).read_bytes())
         if sha256(raw).hexdigest()!=pin["contract_sha256"]:raise DomainError("OFFLINE_CONTRACT_MISMATCH")
         self.manifest=json.loads(raw)
         self.client=ApiClient(HttpTransport(origin,tls_policy=tls),retry=RetryPolicy(attempts=1))
@@ -28,7 +32,7 @@ class RegOfflineClient:
         parse_id(device)
         if type(token) is not SecretValue or command not in self.manifest["commands"] or set(body)!=set(self.manifest["commands"][command]):
             raise DomainError("OFFLINE_REQUEST_INVALID")
-        value=self.client.request("POST",f"/staff/v1/orgs/{scope.org_id}/events/{scope.edition_id}/offline/{device}/{command}",
+        value=self.client.request("POST",f"/{self.route}/v1/orgs/{scope.org_id}/events/{scope.edition_id}/offline/{device}/{command}",
             authorization="Bearer "+token.reveal_text(),payload=body,timeout=3).value
         if type(value) is not dict:raise DomainError("OFFLINE_RESPONSE_INVALID")
         return value

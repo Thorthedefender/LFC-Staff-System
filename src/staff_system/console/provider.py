@@ -5,6 +5,7 @@ from lfc_foundation.data import LocalStore,StoreConfig,DataError
 from lfc_foundation.security import SecretValue
 from ..domain import DomainError,EventScope,verify_schema
 from ..identity import StaffAuthority
+from ..identity.native_staff import STAFF_ANDROID,REG_ANDROID,ANDROID_ROUTE,LEGACY_ROUTE,ScopedAudienceProof
 from ..incidents import Incidents
 from ..integration.desk_client import RegDeskClient,StaffDesk,OPERATIONS
 from ..finance import StaffFinance
@@ -19,11 +20,15 @@ class ConsoleProvider:
             raise DomainError("TEST_CONSOLE_REQUIRED")
         if reg_client is not None and (type(reg_client) is not RegDeskClient or reg_client.api_version not in ("1.1.0","1.2.0") or reg_trust is None or reg_introspector is None):
             raise DomainError("REG_CONSOLE_CONFIG_INVALID")
-        self.root,self.trust,self.introspector,self.clock=root,trust,introspector,clock
-        self.reg_trust,self.reg_introspector,self.reg_client=reg_trust,reg_introspector,reg_client
+        self.route=ANDROID_ROUTE if trust.audience==STAFF_ANDROID else LEGACY_ROUTE
+        native=self.route==ANDROID_ROUTE
+        if reg_client is not None and (reg_client.native!=native or (reg_trust.audience==REG_ANDROID)!=native):raise DomainError("REG_CONSOLE_CLIENT_LANE_DENIED")
+        self.root,self.trust,self.introspector,self.clock=root,trust,ScopedAudienceProof(trust,introspector,STAFF_ANDROID),clock
+        self.reg_trust,self.reg_introspector,self.reg_client=reg_trust,ScopedAudienceProof(reg_trust,reg_introspector,REG_ANDROID) if reg_trust is not None else None,reg_client
         self.keys=incident_keys or {}
 
     def invoke(self,token,reg_token,org,event,command,body):
+        if self.route==ANDROID_ROUTE and command not in ("session-info","shifts","shift-apply","desk"):return 404,{"code":"NOT_FOUND"}
         if command not in FIELDS or type(body) is not dict or set(body)!=set(FIELDS[command]):
             return 400,{"code":"INVALID_REQUEST"}
         if not (self.root/"staff.sqlite3").is_file():return 503,{"code":"UNAVAILABLE"}
@@ -59,7 +64,7 @@ class ConsoleProvider:
                     st,rt=SecretValue(token.encode()),SecretValue(reg_token.encode())
                     desk=StaffDesk(authority,self.reg_trust,self.reg_introspector,self.reg_client)
                     if command=="desk":
-                        if body["action"] not in OPERATIONS:return 400,{"code":"INVALID_REQUEST"}
+                        if body["action"] not in OPERATIONS or (self.route==ANDROID_ROUTE and body["action"] not in ("lookup","checkin","reissue")):return 400,{"code":"INVALID_REQUEST"}
                         result=desk.invoke(st,rt,scope,body["action"],body["resource"],body["body"],body["operation_id"])
                     elif command=="finance":result=StaffFinance(desk).reconciliation(st,rt,scope)
                     else:result=StaffFinance(desk).verify_vendor(st,rt,scope,body["application"])

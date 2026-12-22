@@ -4,7 +4,7 @@ import json,re
 from lfc_foundation.security import TlsServerPolicy
 from lfc_foundation.values import decode_canonical
 from .gateway import OfflineGateway
-ROUTE=re.compile(r"/staff/v1/orgs/([a-f0-9-]{36})/events/([a-f0-9-]{36})/offline-console/([a-f0-9-]{36})/(enroll|lease|sync|revoke)")
+ROUTE=re.compile(r"/(staff|android-staff)/v1/orgs/([a-f0-9-]{36})/events/([a-f0-9-]{36})/offline-console/([a-f0-9-]{36})/(enroll|lease|sync|revoke)")
 
 class OfflineGatewayServer(HTTPServer):
     def __init__(self,provider,tls,*,profile,port=0):
@@ -25,7 +25,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection=True
     def do_POST(self):
         match=ROUTE.fullmatch(self.path)
-        if not match:return self.respond(404,{"code":"NOT_FOUND"})
+        if not match or match.group(1)!=self.server.provider.route:return self.respond(404,{"code":"NOT_FOUND"})
         st=self.headers.get("Authorization","");rt=self.headers.get("X-LFC-Reg-Proof","")
         if len(self.headers.get_all("Authorization",[]))!=1 or len(self.headers.get_all("X-LFC-Reg-Proof",[]))!=1 or not st.startswith("Bearer ") or not rt or self.headers.get("Cookie") is not None:
             return self.respond(403,{"code":"DENIED"})
@@ -37,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(raw)!=n:raise ValueError
             body=decode_canonical(raw)
         except (ValueError,OSError):return self.respond(400,{"code":"INVALID_REQUEST"})
-        try:status,value=self.server.provider.invoke(st[7:],rt,*match.groups(),body)
+        try:status,value=self.server.provider.invoke(st[7:],rt,*match.groups()[1:],body)
         except Exception:status,value=503,{"code":"UNAVAILABLE"}
         return self.respond(status,value)
     def do_GET(self):self.respond(405,{"code":"METHOD_DENIED"})
