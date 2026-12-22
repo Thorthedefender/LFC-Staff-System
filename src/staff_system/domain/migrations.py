@@ -1,5 +1,6 @@
 """Staff-owned additive schema; composite foreign keys enforce organization/event isolation."""
 import re
+from lfc_foundation.diagnostic import SqliteAudit
 from lfc_foundation.data import LocalStore, Migration, MigrationRunner
 from .model import DomainError
 
@@ -15,6 +16,14 @@ MIGRATIONS = (
         "CREATE INDEX editions_scope ON editions(org_id,state)",
         "CREATE INDEX departments_scope ON departments(org_id,edition_id)",
     )),
+    Migration(3, "Staff identities, memberships, scoped grants and invitations", (
+        "CREATE TABLE staff_identities(actor_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), UNIQUE(issuer,subject))",
+        "CREATE TABLE staff_memberships(id TEXT PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id), org_id TEXT NOT NULL, edition_id TEXT NOT NULL, role TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','active','offboarded')), UNIQUE(actor_id,org_id,edition_id), FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE staff_grants(membership_id TEXT NOT NULL REFERENCES staff_memberships(id), action TEXT NOT NULL, effect TEXT NOT NULL CHECK(effect IN ('allow','deny')), expires_at INTEGER NOT NULL CHECK(expires_at>=0), revoked INTEGER NOT NULL CHECK(revoked IN (0,1)), PRIMARY KEY(membership_id,action,effect))",
+        "CREATE TABLE staff_invites(id TEXT PRIMARY KEY, org_id TEXT NOT NULL, edition_id TEXT NOT NULL, requester_id TEXT NOT NULL REFERENCES staff_identities(actor_id), subject TEXT NOT NULL, actor_id TEXT NOT NULL, role TEXT NOT NULL, expires_at INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','issued','accepted')), approver_id TEXT REFERENCES staff_identities(actor_id), approval_id TEXT UNIQUE, secret_hash TEXT UNIQUE, FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE staff_identity_events(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('requested','approved','issued','accepted')), actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id), org_id TEXT NOT NULL, edition_id TEXT NOT NULL, invite_id TEXT NOT NULL REFERENCES staff_invites(id), timestamp INTEGER NOT NULL, FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE INDEX staff_memberships_scope ON staff_memberships(org_id,edition_id,actor_id)",
+    )),
 )
 
 
@@ -25,7 +34,9 @@ def _require_store(store):
 
 def migrate(store):
     _require_store(store)
-    return MigrationRunner(store).apply(MIGRATIONS)
+    result = MigrationRunner(store).apply(MIGRATIONS)
+    SqliteAudit(store.connection, "LFC-Staff-System").create_schema()
+    return result
 
 
 def verify_schema(store):
@@ -36,7 +47,8 @@ def verify_schema(store):
         required = {re.match(r"CREATE (?:TABLE|INDEX) ([A-Za-z0-9_]+)", ddl).group(1): ddl
                     for migration in MIGRATIONS for ddl in migration.statements}
         actual = dict(store.connection.execute("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE 'lfc_%'").fetchall())
-        return (rows == expect and actual == required and
+        audit = store.connection.execute("SELECT sql FROM sqlite_schema WHERE name='lfc_audit_v1'").fetchone()
+        return (rows == expect and actual == required and audit == ('CREATE TABLE lfc_audit_v1(id TEXT PRIMARY KEY, provider TEXT NOT NULL, payload BLOB NOT NULL)',) and
                 store.connection.execute("PRAGMA foreign_key_check").fetchone() is None and
                 store.connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)])
     except Exception:
