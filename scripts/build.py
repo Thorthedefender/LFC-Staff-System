@@ -2,10 +2,11 @@
 from argparse import ArgumentParser
 from hashlib import sha256
 from pathlib import Path
+from runpy import run_path
 from zipfile import ZipFile, ZipInfo, ZIP_STORED
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-dev.1"
+VERSION = run_path(str(ROOT / "src/staff_system/__init__.py"))["VERSION"]
 
 
 def entry(archive, name, data):
