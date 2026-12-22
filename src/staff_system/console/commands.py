@@ -1,0 +1,38 @@
+"""Exact command field registry; owning services retain policy checks."""
+from ..operations.directory import Directory
+from ..operations.shifts import Shifts
+from ..program import Programs
+from ..vendors import Vendors
+from ..identity import Invitations
+
+# Fields ordered to match provider-side service signature.
+LOCAL={
+    "directory":(Directory,"list_members",()),
+    "shifts":(Shifts,"list_shifts",()),
+    "shift-create":(Shifts,"create",("shift_id","department","name","starts","ends","capacity")),
+    "shift-assign":(Shifts,"assign",("shift","member")),
+    "shift-apply":(Shifts,"apply",("shift",)),
+    "shift-review":(Shifts,"review",("request_id","approve")),
+    "room-create":(Programs,"room",("room_id","name","capacity")),
+    "panel-apply":(Programs,"apply",("application","title","description","minutes")),
+    "panel-review":(Programs,"review",("application","approve")),
+    "panel-schedule":(Programs,"schedule",("item_id","application","room","starts","ends")),
+    "panel-publish":(Programs,"publish",("item_id","revision")),
+    "panel-cancel":(Programs,"cancel",("item_id","revision")),
+    "vendor-pool":(Vendors,"pool",("pool","name","capacity","fee")),
+    "vendor-apply":(Vendors,"apply",("application","pool","name","kind","booths")),
+    "vendor-review":(Vendors,"review",("application","approve")),
+    "vendor-publish":(Vendors,"publish",("application",)),
+    "vendor-cancel":(Vendors,"cancel",("application",)),
+    "invite-request":(Invitations,"request",("subject","role","expires")),
+    "invite-approve":(Invitations,"approve",("request_id",)),
+    "invite-issue":(Invitations,"issue",("request_id",)),
+}
+OTHER={
+    "event-publish":("revision",),"offboard":("membership_id",),
+    "program-admin":(),"vendor-admin":(),
+    "incident-report":("incident","severity","summary","detail"),
+    "incident-read":("incident",),"incident-queue":("limit",),"incident-transition":("incident","revision","target"),
+    "desk":("action","resource","body","operation_id"),"finance":(),"vendor-verify":("application",),
+}
+FIELDS={**{key:spec[2] for key,spec in LOCAL.items()},**OTHER}
