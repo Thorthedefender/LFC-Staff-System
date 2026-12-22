@@ -1,0 +1,191 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Staff minimized owner summary",
+    "version": "1.0.0"
+  },
+  "x-lfc-provider": "LFC-Staff-System",
+  "x-lfc-capabilities": [
+    "staff.owner-summary.read"
+  ],
+  "components": {
+    "schemas": {
+      "OwnerSummary": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "LFC-Staff-System"
+            ]
+          },
+          "provider_version": {
+            "type": "string",
+            "enum": [
+              "0.1.0-dev.20"
+            ]
+          },
+          "contract_version": {
+            "type": "string",
+            "enum": [
+              "1.0.0"
+            ]
+          },
+          "org_id": {
+            "type": "string",
+            "format": "lfc-uuid"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "lfc-uuid"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "lfc-utc-millis"
+          },
+          "event_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published",
+              "closed",
+              "cancelled"
+            ]
+          },
+          "event_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "active_staff": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "shift_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "shift_assignments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "volunteer_pending": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "panel_pending": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "panel_approved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "vendor_pending": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "vendor_approved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "program_published": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          }
+        },
+        "required": [
+          "provider",
+          "provider_version",
+          "contract_version",
+          "org_id",
+          "event_id",
+          "as_of",
+          "event_state",
+          "event_revision",
+          "active_staff",
+          "shift_count",
+          "shift_assignments",
+          "volunteer_pending",
+          "panel_pending",
+          "panel_approved",
+          "vendor_pending",
+          "vendor_approved",
+          "program_published"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "serviceBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/internal/owner-summary/v1/orgs/{org_id}/events/{event_id}": {
+      "get": {
+        "operationId": "getOwnerSummary",
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
+        "x-lfc-permissions": [
+          "staff.owner-summary.read"
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "lfc-uuid"
+            }
+          },
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "lfc-uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative scoped aggregate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerSummary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Denied"
+          },
+          "404": {
+            "description": "Unknown or unpublished"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    }
+  }
+}
