@@ -1,0 +1,7 @@
+# Staff Transaction 001 — Runnable local scaffold
+
+Base design main `a44699df1ddfc48b5f5f9932f4721d1902fb9434`; Foundation dev.18 exact commit `b74d6af2f4ac6a5ff63da4d4f31559f3cb74e9c8`, Python artifact SHA-256 `3d7fed1818023b65822916550f2f2d982a778fd0f3fe56d5b3a673f453676999` and shared ZIP `8a494a29863d56667c82d8b5f9e93d4c8cfb8758b339cb8e64c7cf1c14a4ffe3`. Local development 0.1.0-dev.1. Exact reviewed pin and copied LFC-owned standalone verifier (Foundation 018 source) before any upstream execution. Both artifacts and evidence digests checked, fresh private temporary verified Python package, no automatic download. Actual Staff source and independent deterministic Python zipapp consume Foundation config, framework lifecycle, contract compiler and payload validation; startup and readiness healthy only after local contract component initializes. LFC owns app source, CPython standard-library transitional runtime, no outside application framework.
+
+Local read-only loopback diagnostic listener, no credentials, no actual staff or event data, no external port or production networking; no protected operations. `python tests/smoke.py /path/to/pinned/candidate` runs source and packaged doctor/actual HTTP, verifies health/readiness, invalid paths, degraded 503 readiness, method/credential denial, invalid production configuration, tampered upstream artifact and deterministic build. No Actions.
+
+Next 002 owning event and organization lifecycle/migrations. Reviewed revert source rollback; no data migration or production operation.
