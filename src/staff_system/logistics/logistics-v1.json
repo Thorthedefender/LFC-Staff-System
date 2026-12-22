@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "provider": "LFC-Staff-System",
+  "profile": "test",
+  "base_path": "/staff/v1/orgs/{org_id}/events/{event_id}/logistics",
+  "authentication": "fresh staff audience bearer; provider-local scoped grants",
+  "get": {"dashboard": {"required_action": "staff.shift.read", "fields": ["event_id","tasks","announcements","inventory","truncated"], "limit": 100}},
+  "post": {
+    "item-create": ["item","dept","name","amount"],
+    "equipment-checkout": ["loan","item","membership","amount"],
+    "equipment-return": ["loan"],
+    "task-create": ["task","dept","assignee","title"],
+    "task-advance": ["task","expected","target"],
+    "announcement-publish": ["announcement","title","body"],
+    "announcement-retract": ["announcement"]
+  },
+  "response": {"200":"dashboard or state", "400":"invalid request", "403":"denied", "409":"conflict", "503":"unavailable"}
+}

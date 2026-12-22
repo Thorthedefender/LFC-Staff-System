@@ -1,0 +1,143 @@
+"""Real owning records and test HTTPS operations adapter."""
+from pathlib import Path
+import subprocess
+import ssl
+import json
+import urllib.request
+import urllib.error
+import sys
+import tempfile
+import unittest
+from threading import Thread, Barrier
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"src"))
+from staff_system.bootstrap import verified_foundation
+
+
+def run(candidate):
+    with verified_foundation(candidate):
+        from lfc_foundation.config import Config
+        from lfc_foundation.data import LocalStore,StoreConfig
+        from lfc_foundation.identity import TrustPolicy,SyntheticAuthority
+        from lfc_foundation.security import TlsServerPolicy
+        from lfc_foundation.values import new_id
+        from staff_system.domain import EventScope,StaffRepository,DomainError,migrate
+        from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
+        from staff_system.identity.directory import ADMIN_ACTIONS
+        from staff_system.logistics import Inventory,Workboard,Dashboard
+        from staff_system.logistics.provider import LogisticsProvider
+        from staff_system.logistics.server import LogisticsServer
+
+        class LogisticsTests(unittest.TestCase):
+            def setUp(self):
+                self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+                self.root=Path(self.temp.name)
+                self.store=LocalStore(StoreConfig(self.root,"LFC-Staff-System","test"));self.addCleanup(self.store.close)
+                migrate(self.store)
+                repo=StaffRepository(self.store);org,con,venue,e1,e2,self.dept=[new_id() for _ in range(6)]
+                self.scope,self.other=EventScope(org,e1),EventScope(org,e2)
+                repo.create_organization(org,"Synthetic org");repo.create_convention(org,con,"Synthetic con");repo.create_venue(org,venue,"Synthetic venue")
+                for scope in (self.scope,self.other):repo.create_edition(scope,con,venue,"Synthetic event","2027-01-01T00:00:00.000Z","2027-01-02T00:00:00.000Z")
+                repo.create_department(self.scope,self.dept,"Synthetic department")
+                self.trust=TrustPolicy("https://staff.synthetic.invalid","lfc-staff-api","staff",staff_acr="urn:lfc:test:mfa")
+                self.issuer=SyntheticAuthority(Config(profile="test"),self.trust,clock=lambda:1000)
+                self.auth=StaffAuthority(self.store,self.trust,self.issuer,clock=lambda:1000)
+                self.inv=Invitations(self.auth);self.admins=[]
+                for _ in range(2):
+                    subject=new_id()
+                    seed_test_operator(self.store,self.trust,self.scope,subject,new_id(),2000)
+                    self.admins.append(self.issuer.issue(subject," ".join(ADMIN_ACTIONS)).access)
+                self.a,self.am=self.invite()
+                self.b,self.bm=self.invite()
+                self.inventory=Inventory(self.auth);self.work=Workboard(self.auth);self.dash=Dashboard(self.auth)
+
+            def invite(self):
+                subject=new_id()
+                req=self.inv.request(self.admins[0],self.scope,subject,"volunteer",1800)
+                self.assertEqual(self.inv.approve(self.admins[1],self.scope,req),"approved")
+                inv=self.inv.issue(self.admins[0],self.scope,req)
+                token=self.issuer.issue(subject,"staff.shift.read staff.inventory.manage staff.shift.manage").access
+                self.assertEqual(self.inv.accept(inv.secret,token),"accepted")
+                return token,inv.membership_id
+
+            def test_equipment_capacity_scope_and_replay(self):
+                admin=self.admins[0];item,loan,second=new_id(),new_id(),new_id()
+                self.assertEqual(self.inventory.create(admin,self.scope,item,self.dept,"Synthetic radios",2),"created")
+                self.assertEqual(self.inventory.checkout(admin,self.scope,loan,item,self.am,2),"checked-out")
+                self.assertEqual(self.inventory.checkout(admin,self.scope,loan,item,self.am,2),"checked-out")
+                self.assertEqual(self.inventory.checkout(admin,self.scope,second,item,self.bm,1),"insufficient")
+                self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],0)
+                self.assertEqual(self.dash.view(self.a,self.scope)["inventory"],[])
+                with self.assertRaises(DomainError):self.inventory.checkout(self.a,self.scope,second,item,self.am,1)
+                with self.assertRaises(DomainError):self.inventory.return_loan(admin,self.other,loan)
+                self.assertEqual(self.inventory.return_loan(admin,self.scope,loan),"returned")
+                self.assertEqual(self.inventory.return_loan(admin,self.scope,loan),"returned")
+                self.assertEqual(self.inventory.checkout(admin,self.scope,second,item,self.bm,1),"checked-out")
+                self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],1)
+
+            def test_tasks_private_dash_announcements_and_offboard(self):
+                admin=self.admins[0];task,notice=new_id(),new_id()
+                self.assertEqual(self.work.create_task(admin,self.scope,task,self.dept,self.am,"Synthetic task"),"assigned")
+                self.assertEqual(self.work.announce(admin,self.scope,notice,"Synthetic notice","Internal fixture"),"published")
+                one=self.dash.view(self.a,self.scope);two=self.dash.view(self.b,self.scope)
+                self.assertEqual(one["tasks"][0]["id"],task);self.assertEqual(two["tasks"],[])
+                self.assertEqual(one["announcements"],two["announcements"])
+                self.assertEqual(self.work.advance(self.b,self.scope,task,0,"in-progress"),"denied")
+                self.assertEqual(self.work.advance(self.a,self.scope,task,0,"cancelled"),"denied")
+                self.assertEqual(self.work.advance(self.a,self.scope,task,0,"in-progress"),"in-progress")
+                self.assertEqual(self.work.advance(self.a,self.scope,task,0,"completed"),"conflict")
+                self.assertEqual(self.work.advance(self.a,self.scope,task,1,"completed"),"completed")
+                self.assertEqual(self.work.retract(admin,self.scope,notice),"retracted")
+                self.assertEqual(self.dash.view(self.a,self.scope)["announcements"],[])
+                self.assertEqual(self.auth.offboard(admin,self.scope,self.am),"offboarded")
+                with self.assertRaises(DomainError):self.dash.view(self.a,self.scope)
+
+            def test_atomic_last_equipment_race(self):
+                item=new_id()
+                self.assertEqual(self.inventory.create(self.admins[0],self.scope,item,self.dept,"Synthetic radio",1),"created")
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                barrier=Barrier(2)
+                def attempt(member):
+                    barrier.wait(timeout=4)
+                    return provider.invoke(self.admins[0],self.scope.org_id,self.scope.edition_id,"equipment-checkout",
+                                           {"loan":new_id(),"item":item,"membership":member,"amount":1})
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results=list(pool.map(attempt,(self.am,self.bm)))
+                self.assertEqual(sorted(status for status,_ in results),[200,409])
+                self.assertEqual(self.dash.view(self.admins[0],self.scope)["inventory"][0]["available"],0)
+
+            def test_actual_tls_api(self):
+                cert,key=self.root/"cert.pem",self.root/"key.pem"
+                subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-logistics","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                manifest=json.loads((ROOT/"src/staff_system/logistics/logistics-v1.json").read_text())
+                from staff_system.logistics.provider import COMMANDS
+                self.assertEqual(manifest["post"],{k:list(v[2]) for k,v in COMMANDS.items()})
+                with LogisticsServer(provider,TlsServerPolicy(cert,key),profile="test") as server:
+                    thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+                    url=f"https://127.0.0.1:{server.server_port}/staff/v1/orgs/{self.scope.org_id}/events/{self.scope.edition_id}/logistics/"
+                    context=ssl.create_default_context(cafile=str(cert))
+                    def request(route,token=None,payload=None):
+                        headers={} if token is None else {"Authorization":"Bearer "+token}
+                        if payload is not None:headers["Content-Type"]="application/json"
+                        req=urllib.request.Request(url+route,data=None if payload is None else json.dumps(payload).encode(),headers=headers)
+                        try:
+                            with urllib.request.urlopen(req,context=context,timeout=3) as response:return response.status,json.load(response)
+                        except urllib.error.HTTPError as exc:return exc.code,json.load(exc)
+                    try:
+                        item=new_id();body={"item":item,"dept":self.dept,"name":"Synthetic badge printer","amount":2}
+                        self.assertEqual(request("dashboard")[0],403)
+                        self.assertEqual(request("item-create",self.a,body)[0],403)
+                        self.assertEqual(request("item-create",self.admins[0],{**body,"unknown":1})[0],400)
+                        self.assertEqual(request("item-create",self.admins[0],body),(200,{"state":"created"}))
+                        self.assertEqual(request("dashboard",self.admins[0])[1]["inventory"][0]["available"],2)
+                        self.assertEqual(request("dashboard",self.a)[1]["inventory"],[])
+                    finally:server.shutdown();thread.join(3)
+
+        result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LogisticsTests))
+        return 0 if result.wasSuccessful() else 1
+
+
+if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute()))
