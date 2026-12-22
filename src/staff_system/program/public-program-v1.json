@@ -1,0 +1,130 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Staff approved public event program",
+    "version": "1.0.0"
+  },
+  "x-lfc-provider": "LFC-Staff-System",
+  "x-lfc-capabilities": [
+    "staff.event.public",
+    "staff.program.public"
+  ],
+  "components": {
+    "schemas": {
+      "Program": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "lfc-uuid"
+          },
+          "event_label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "lfc-utc-millis"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "lfc-utc-millis"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "lfc-uuid"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "room": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "starts_at": {
+                  "type": "string",
+                  "format": "lfc-utc-millis"
+                },
+                "ends_at": {
+                  "type": "string",
+                  "format": "lfc-utc-millis"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "summary",
+                "room",
+                "starts_at",
+                "ends_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "event_id",
+          "event_label",
+          "starts_at",
+          "ends_at",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {}
+  },
+  "paths": {
+    "/public/v1/events/{event_id}/program": {
+      "get": {
+        "operationId": "getPublicProgram",
+        "security": [],
+        "x-lfc-permissions": [],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "lfc-uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published event and approved public schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Program"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not published"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+# Staff Transaction 007 — Program scheduling, panel approval and public projection
+
+Development 0.1.0-dev.8; base [006](006-REGISTRATION_DESK.md) main `d6a6322b2510a49be8c3ac1158551b51a445daac`; Foundation and Reg provider pins unchanged. Actual additive migration 7 event-scoped room inventory/capacity, panel applications, approved program schedule with revision/state.
+
+- Explicit active Staff-member panel intake in isolated test backend (no public/attendee submission or real data; later eligibility/consent policy). Fresh scoped staff.program.manage proof for room, independent approval (applicant cannot approve own), schedule, publish/cancel. Composite org/event room/application constraints, bounded duration, actual event time window, approved application only, atomic same-room and same-presenter time-overlap checks. Adjacent slots allowed. Revisioned publish only on published event; cancel hides previously approved item and frees timing slot. Owning audit in authoritative mutation transaction.
+- Actual read-only versioned public program GET over explicit verified local TLS; Staff owner publishes only published event and approved/published room/title/summary/time, no applicant IDs or private records. Foundation public scope policy; cancellation and draft/unpublished excluded. Bounded 500 items; public payload contract strictly validated. Website can consume actual provider, no separate Staff site.
+- `python tests/program.py /path/to/candidate`: event/room scope, pending/self-approval denied, real overlap with room and presenter, revision conflict, actual TLS public view excludes nonpublished and cancelled. Prior domain/desk/identity/source-package regressions. Native browser accessibility/actual venue capacity and public applicant workflow remain later; no real data/Actions/deployment.
+
+Next 008 dealer/vendor applications, bounded allocations, approvals and Reg payment linkage.

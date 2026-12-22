@@ -43,6 +43,12 @@ MIGRATIONS = (
         "CREATE TABLE staff_desk_events(id TEXT PRIMARY KEY,receipt_id TEXT NOT NULL REFERENCES staff_desk_receipts(id),state TEXT NOT NULL,occurred_at INTEGER NOT NULL)",
         "CREATE INDEX staff_desk_scope ON staff_desk_receipts(org_id,edition_id,state)",
     )),
+    Migration(7, "Program rooms panel applications and schedule", (
+        "CREATE TABLE program_rooms(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,name TEXT NOT NULL,capacity INTEGER NOT NULL CHECK(capacity>0),UNIQUE(org_id,edition_id,id),UNIQUE(org_id,edition_id,name),FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE panel_applications(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,applicant TEXT NOT NULL REFERENCES staff_identities(actor_id),title TEXT NOT NULL,summary TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes BETWEEN 15 AND 180),state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected')),reviewer TEXT REFERENCES staff_identities(actor_id),UNIQUE(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id) REFERENCES editions(org_id,id))",
+        "CREATE TABLE program_items(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,application_id TEXT UNIQUE NOT NULL,room_id TEXT NOT NULL,starts_at TEXT NOT NULL,ends_at TEXT NOT NULL CHECK(ends_at>starts_at),state TEXT NOT NULL CHECK(state IN ('scheduled','published','cancelled')),revision INTEGER NOT NULL,FOREIGN KEY(org_id,edition_id,application_id) REFERENCES panel_applications(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,room_id) REFERENCES program_rooms(org_id,edition_id,id))",
+        "CREATE INDEX program_room_time ON program_items(room_id,starts_at,ends_at)",
+    )),
 )
 
 
