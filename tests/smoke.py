@@ -16,7 +16,7 @@ def check(command, candidate, env, cwd):
     doctor = subprocess.run(args + ["doctor"], env=env, cwd=cwd, check=True, capture_output=True, text=True)
     info = json.loads(doctor.stdout)
     assert info["ready"] is True and info["service"] == "LFC-Staff-System"
-    assert info["foundation_version"] == "0.1.0-dev.55" and info["network_scope"] == "loopback-only"
+    assert info["foundation_version"] == "0.1.0-dev.57" and info["network_scope"] == "loopback-only"
     with subprocess.Popen(args + ["serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd) as proc:
         try:
             if not select.select([proc.stdout], [], [], 5)[0]:
@@ -76,7 +76,7 @@ with verified_foundation(Path(sys.argv[1])):
         missing = subprocess.run(command + ["doctor"], cwd=work, env=env, capture_output=True)
         assert missing.returncode == 2
         migrated = subprocess.run(command + ["migrate"], cwd=work, env=env, capture_output=True, check=True)
-        assert json.loads(migrated.stdout)["applied"] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        assert json.loads(migrated.stdout)["applied"] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         ready = subprocess.run(command + ["doctor"], cwd=work, env=env, capture_output=True, check=True)
         assert json.loads(ready.stdout)["ready"] is True
         repeated = subprocess.run(command + ["migrate"], cwd=work, env=env, capture_output=True, check=True)

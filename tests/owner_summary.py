@@ -5,6 +5,7 @@ from threading import Thread
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
 from staff_system.bootstrap import verified_foundation
+from staff_system import VERSION
 
 def run(candidate):
     with verified_foundation(candidate),tempfile.TemporaryDirectory() as temp:
@@ -50,6 +51,7 @@ def run(candidate):
                         with opener.open(urllib.request.Request(url,headers={"Authorization":"Bearer "+proof},method=method),timeout=3) as r:return r.status,json.load(r)
                     except urllib.error.HTTPError as error:return error.code,json.load(error)
                 code,row=call();assert code==200 and row["event_state"]=="published" and row["active_staff"]==1 and row["panel_pending"]==1 and row["vendor_approved"]==1,row
+                assert row["provider_version"] == VERSION
                 assert "Private" not in json.dumps(row) and staff_actor not in json.dumps(row)
                 assert call(other)[0]==403 and call(proof="bad")[0]==403 and call(method="POST")[0]==405
                 wrong=issuer.issue(subject,"staff.event.reference").access;assert call(proof=wrong)[0]==403
