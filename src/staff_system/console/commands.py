@@ -4,12 +4,16 @@ from ..operations.shifts import Shifts
 from ..operations.hr import Personnel
 from ..operations.hr_identity import IdentityRoster
 from ..operations.attendance import Attendance
+from ..operations.departments import DepartmentAffiliations
 from ..program import Programs
 from ..vendors import Vendors
 from ..identity import Invitations
 
 # Fields ordered to match provider-side service signature.
 LOCAL={
+    "hr-department-roster":(DepartmentAffiliations,"roster",()),
+    "hr-department-preview":(DepartmentAffiliations,"preview",("membership_id","department_id")),
+    "hr-department-confirm":(DepartmentAffiliations,"confirm",("membership_id","department_id","review")),
     "hr-attendance-roster":(Attendance,"roster",("shift_id",)),
     "hr-attendance-transition":(Attendance,"transition",("shift_id","membership_id","review","target")),
     "hr-identity-roster":(IdentityRoster,"roster",()),
