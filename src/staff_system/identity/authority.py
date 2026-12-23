@@ -74,11 +74,17 @@ class StaffAuthority:
             self.audit(db, principal, scope, PUBLISH, scope.edition_id)
             return "published"
 
-    def offboard(self, token, scope: EventScope, membership_id):
+    def offboard(self, token, scope: EventScope, membership_id, *, review=None):
         principal = self.authenticate(token)
         self.require(principal, scope, REVOKE, membership_id, "membership")
         with self.store.transaction() as db:
             self.require(principal, scope, REVOKE, membership_id, "membership")
+            if review is not None:
+                self.require(principal,scope,"staff.membership.read",membership_id,"membership")
+                from .hr_reviews import offboard_snapshot,compare_review
+                item=offboard_snapshot(db,principal,scope,membership_id,self.now())
+                if item is None or not item["can_offboard"]:return "denied"
+                if not compare_review(review,item["review"]):return "conflict"
             row = db.execute("SELECT actor_id,state FROM staff_memberships WHERE id=? AND org_id=? AND edition_id=?",
                              (membership_id, scope.org_id, scope.edition_id)).fetchone()
             if row is None or row[1] != "active" or row[0] == principal.actor_id:

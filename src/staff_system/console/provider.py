@@ -43,9 +43,9 @@ class ConsoleProvider:
                 if command in LOCAL:
                     cls,method,fields=LOCAL[command]
                     result=getattr(cls(authority),method)(token,scope,*(body[k] for k in fields))
-                    if command=="invite-request" and type(result) is str and len(result)==36:
+                    if command in ("invite-request","hr-invite-request") and type(result) is str and len(result)==36:
                         result={"request_id":result,"state":"pending"}
-                    if command=="invite-issue" and result is not None:
+                    if command in ("invite-issue","hr-invite-issue") and result is not None and type(result) is not str:
                         # Protected test receipt only, no external notification.
                         result={"membership_id":result.membership_id,"invitation":result.secret}
                 elif command=="session-info":result=session_context(authority,token,scope)

@@ -12,6 +12,25 @@
       "revision"
     ],
     "finance": [],
+    "hr-identity-roster": [],
+    "hr-invite-approve": [
+      "request_id",
+      "review"
+    ],
+    "hr-invite-issue": [
+      "request_id",
+      "review"
+    ],
+    "hr-invite-request": [
+      "subject",
+      "display_name",
+      "role",
+      "expires"
+    ],
+    "hr-offboard": [
+      "membership_id",
+      "review"
+    ],
     "hr-personnel-label": [
       "membership_id",
       "revision",
@@ -150,5 +169,5 @@
     "expires_at_epoch",
     "staff_mfa"
   ],
-  "version": "1.2.0"
+  "version": "1.3.0"
 }

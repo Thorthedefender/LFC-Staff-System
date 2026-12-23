@@ -6,6 +6,8 @@ from lfc_foundation.identity import IdentityValidator, IdentityError, SubjectBin
 from lfc_foundation.permissions import Approval
 from lfc_foundation.values import new_id, parse_id
 from ..domain import DomainError, EventScope
+from ..domain.model import label
+from .hr_reviews import invitation_snapshot,compare_review
 from .authority import GRANT
 from .directory import INVITABLE, insert_grants
 
@@ -42,9 +44,10 @@ class Invitations:
         db.execute("INSERT INTO staff_identity_events VALUES(?,?,?,?,?,?,?)",
                    (new_id(), kind, actor, scope.org_id, scope.edition_id, request_id, self.authority.now()))
 
-    def request(self, token, scope: EventScope, subject, role, expires):
+    def request(self, token, scope: EventScope, subject, role, expires, *, display_name=None):
         principal = self.authority.authenticate(token)
         parse_id(subject)
+        if display_name is not None:label(display_name)
         now = self.authority.now()
         if role not in INVITABLE or type(expires) is not int or not now < expires <= now + 86400:
             raise DomainError("INVALID_INVITATION")
@@ -52,18 +55,31 @@ class Invitations:
         self.authority.require(principal, scope, GRANT, request_id, "membership", pending=True)
         with self.store.transaction() as db:
             self.authority.require(principal, scope, GRANT, request_id, "membership", pending=True)
+            if display_name is not None:
+                self.authority.require(principal,scope,"staff.membership.read",request_id,"membership")
+                state=db.execute("SELECT state FROM editions WHERE org_id=? AND id=?",(scope.org_id,scope.edition_id)).fetchone()
+                if state is None or state[0] not in ("draft","published"):return "denied"
             if db.execute("SELECT 1 FROM staff_identities WHERE issuer=? AND subject=?", (self.authority.trust.issuer, subject)).fetchone():
                 return "subject-already-bound"
+            if db.execute("SELECT 1 FROM staff_invites WHERE subject=? AND org_id=? AND edition_id=? AND state IN ('pending','approved','issued') AND expires_at>?",
+                          (subject,scope.org_id,scope.edition_id,self.authority.now())).fetchone():
+                return "conflict"
             db.execute("INSERT INTO staff_invites(id,org_id,edition_id,requester_id,subject,actor_id,role,expires_at,state) VALUES(?,?,?,?,?,?,?,?,?)",
                        (request_id, scope.org_id, scope.edition_id, principal.actor_id, subject, actor_id, role, expires, "pending"))
+            if display_name is not None:db.execute("INSERT INTO staff_invite_labels VALUES(?,?)",(request_id,display_name))
             self._event(db, "requested", principal.actor_id, scope, request_id)
         return request_id
 
-    def approve(self, token, scope: EventScope, request_id):
+    def approve(self, token, scope: EventScope, request_id, *, review=None):
         principal = self.authority.authenticate(token)
         self.authority.require(principal, scope, GRANT, request_id, "membership", pending=True)
         with self.store.transaction() as db:
             self.authority.require(principal, scope, GRANT, request_id, "membership", pending=True)
+            if review is not None:
+                self.authority.require(principal,scope,"staff.membership.read",request_id,"membership")
+                item=invitation_snapshot(db,principal,scope,request_id,self.authority.now())
+                if item is None or not item["can_approve"]:return "denied"
+                if not compare_review(review,item["review"]):return "conflict"
             row = db.execute("SELECT requester_id,expires_at,state FROM staff_invites WHERE id=? AND org_id=? AND edition_id=?",
                              (request_id, scope.org_id, scope.edition_id)).fetchone()
             if row is None or row[0] == principal.actor_id or row[1] <= self.authority.now() or row[2] != "pending":
@@ -73,10 +89,15 @@ class Invitations:
             self._event(db, "approved", principal.actor_id, scope, request_id)
             return "approved"
 
-    def issue(self, token, scope: EventScope, request_id):
+    def issue(self, token, scope: EventScope, request_id, *, review=None):
         principal = self.authority.authenticate(token)
         self.authority.require(principal, scope, GRANT, request_id, "membership", pending=True)
         with self.store.transaction() as db:
+            if review is not None:
+                self.authority.require(principal,scope,"staff.membership.read",request_id,"membership")
+                item=invitation_snapshot(db,principal,scope,request_id,self.authority.now())
+                if item is None or not item["can_issue"]:return "denied"
+                if not compare_review(review,item["review"]):return "conflict"
             row = db.execute("SELECT requester_id,approver_id,approval_id,subject,actor_id,role,expires_at,state "
                              "FROM staff_invites WHERE id=? AND org_id=? AND edition_id=?",
                              (request_id, scope.org_id, scope.edition_id)).fetchone()
@@ -98,6 +119,8 @@ class Invitations:
             db.execute("INSERT INTO staff_identities VALUES(?,?,?,0)", (actor, self.authority.trust.issuer, subject))
             db.execute("INSERT INTO staff_memberships VALUES(?,?,?,?,?,?)",
                        (request_id, actor, scope.org_id, scope.edition_id, role, "pending"))
+            named=db.execute("SELECT display_name FROM staff_invite_labels WHERE invite_id=?",(request_id,)).fetchone()
+            if named:db.execute("INSERT INTO staff_personnel_labels VALUES(?,?,?,?,1)",(request_id,scope.org_id,scope.edition_id,named[0]))
             # Role grants remain ineffective until membership is active.
             insert_grants(db, request_id, INVITABLE[role], expires + 86400)
             db.execute("UPDATE staff_invites SET state='issued',secret_hash=? WHERE id=? AND state='approved'",
