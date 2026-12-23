@@ -21,6 +21,16 @@
       "review",
       "target"
     ],
+    "hr-department-confirm": [
+      "membership_id",
+      "department_id",
+      "review"
+    ],
+    "hr-department-preview": [
+      "membership_id",
+      "department_id"
+    ],
+    "hr-department-roster": [],
     "hr-identity-roster": [],
     "hr-invite-approve": [
       "request_id",
@@ -178,5 +188,5 @@
     "expires_at_epoch",
     "staff_mfa"
   ],
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
