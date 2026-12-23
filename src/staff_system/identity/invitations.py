@@ -146,13 +146,19 @@ class Invitations:
         if principal.actor_id != actor or not principal.staff_assured:
             raise DomainError("INVITATION_DENIED")
         with self.store.transaction() as db:
-            updated = db.execute("UPDATE staff_invites SET state='accepted',secret_hash=NULL WHERE id=? AND state='issued' AND secret_hash=? AND expires_at>?",
-                                 (request_id, hashed, self.authority.now()))
-            if updated.rowcount != 1:
-                return "denied"
-            identity = db.execute("UPDATE staff_identities SET active=1 WHERE actor_id=? AND active=0", (actor,))
-            membership = db.execute("UPDATE staff_memberships SET state='active' WHERE id=? AND state='pending'", (request_id,))
-            if identity.rowcount != 1 or membership.rowcount != 1:
-                raise DomainError("INVITATION_STATE_CONFLICT")
-            self._event(db, "accepted", actor, scope, request_id)
-            return "accepted"
+            return _activate_issued(db,hashed,request_id,actor,scope,self.authority.now())
+
+
+def _activate_issued(db,hashed,request_id,actor,scope,now):
+    """Shared atomic owning transition; callers must already verify exact MFA and invitation."""
+    updated = db.execute("UPDATE staff_invites SET state='accepted',secret_hash=NULL WHERE id=? AND actor_id=? AND org_id=? AND edition_id=? AND state='issued' AND secret_hash=? AND expires_at>?",
+                         (request_id,actor,scope.org_id,scope.edition_id,hashed,now))
+    if updated.rowcount != 1:
+        return "denied"
+    identity = db.execute("UPDATE staff_identities SET active=1 WHERE actor_id=? AND active=0", (actor,))
+    membership = db.execute("UPDATE staff_memberships SET state='active' WHERE id=? AND state='pending'", (request_id,))
+    if identity.rowcount != 1 or membership.rowcount != 1:
+        raise DomainError("INVITATION_STATE_CONFLICT")
+    db.execute("INSERT INTO staff_identity_events VALUES(?,?,?,?,?,?,?)",
+               (new_id(),"accepted",actor,scope.org_id,scope.edition_id,request_id,now))
+    return "accepted"

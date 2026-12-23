@@ -93,6 +93,13 @@ MIGRATIONS = (
         "CREATE INDEX staff_role_requests_scope ON staff_role_change_requests(org_id,edition_id,membership_id,state)",
         "CREATE TABLE staff_role_change_events(request_id TEXT PRIMARY KEY REFERENCES staff_role_change_requests(id),membership_id TEXT NOT NULL,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),from_role TEXT NOT NULL,to_role TEXT NOT NULL,grant_expires_at INTEGER NOT NULL,timestamp INTEGER NOT NULL CHECK(timestamp>=0),UNIQUE(membership_id,revision),FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
     )),
+    Migration(17, "Private synthetic Staff password and MFA credentials", (
+        "CREATE TABLE staff_local_credentials(actor_id TEXT PRIMARY KEY REFERENCES staff_identities(actor_id),invite_id TEXT NOT NULL UNIQUE REFERENCES staff_invites(id),handle TEXT NOT NULL UNIQUE,scheme TEXT NOT NULL,salt BLOB NOT NULL CHECK(length(salt)=16),verifier BLOB NOT NULL CHECK(length(verifier)=32),mfa_cipher BLOB NOT NULL CHECK(length(mfa_cipher)=60),failures INTEGER NOT NULL CHECK(failures BETWEEN 0 AND 5),locked_until INTEGER NOT NULL CHECK(locked_until>=0),last_step INTEGER NOT NULL CHECK(last_step>=0),last_clock INTEGER NOT NULL CHECK(last_clock>=0))",
+        "CREATE TABLE staff_local_access(digest TEXT PRIMARY KEY,actor_id TEXT NOT NULL REFERENCES staff_local_credentials(actor_id),client TEXT NOT NULL,issued_at INTEGER NOT NULL,expires_at INTEGER NOT NULL CHECK(expires_at>issued_at),scopes TEXT NOT NULL,revoked INTEGER NOT NULL CHECK(revoked IN (0,1)))",
+        "CREATE INDEX staff_local_access_actor ON staff_local_access(actor_id,client,expires_at)",
+        "CREATE TABLE staff_local_budget(id INTEGER PRIMARY KEY CHECK(id=1),started_at INTEGER NOT NULL,attempts INTEGER NOT NULL CHECK(attempts BETWEEN 1 AND 20))",
+        "CREATE TABLE staff_local_events(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL REFERENCES staff_local_credentials(actor_id),kind TEXT NOT NULL CHECK(kind IN ('enrolled','login','logout')),timestamp INTEGER NOT NULL CHECK(timestamp>=0))",
+    )),
 )
 
 
