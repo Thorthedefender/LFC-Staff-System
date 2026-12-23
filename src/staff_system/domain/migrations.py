@@ -100,6 +100,9 @@ MIGRATIONS = (
         "CREATE TABLE staff_local_budget(id INTEGER PRIMARY KEY CHECK(id=1),started_at INTEGER NOT NULL,attempts INTEGER NOT NULL CHECK(attempts BETWEEN 1 AND 20))",
         "CREATE TABLE staff_local_events(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL REFERENCES staff_local_credentials(actor_id),kind TEXT NOT NULL CHECK(kind IN ('enrolled','login','logout')),timestamp INTEGER NOT NULL CHECK(timestamp>=0))",
     )),
+    Migration(18, "Private Staff password rotation audit", (
+        "CREATE TABLE staff_local_password_events(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL REFERENCES staff_local_credentials(actor_id),timestamp INTEGER NOT NULL CHECK(timestamp>=0),kind TEXT NOT NULL CHECK(kind='password-changed'))",
+    )),
 )
 
 
