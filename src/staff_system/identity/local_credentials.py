@@ -222,3 +222,24 @@ class LocalStaffCredentials:
                 db.execute("UPDATE staff_local_access SET revoked=1 WHERE digest=?",(hashed,))
                 self._event(db,row[0],"logout",now);logged_out=True
         if not logged_out:_deny()
+
+    def change_password(self,token,client,current,new,code):
+        client=_client(client);_digest(token);now=self._now()
+        current=normalized(current);new=normalized(new)
+        if current==new:_deny()
+        changed=False
+        with self.store.transaction() as db:
+            if self._budget(db,now):
+                row=self._live(db,token,client,now)
+                if row is not None:
+                    actor=row[0]
+                    handle=db.execute("SELECT handle FROM staff_local_credentials WHERE actor_id=?",(actor,)).fetchone()
+                    if handle is not None:
+                        proof=self._authenticate(db,handle[0],current,code,now)
+                        if proof is not None and proof[0]==actor:
+                            salt,verifier=fresh(new)
+                            db.execute("UPDATE staff_local_credentials SET salt=?,verifier=? WHERE actor_id=?",(salt,verifier,actor))
+                            db.execute("UPDATE staff_local_access SET revoked=1 WHERE actor_id=?",(actor,))
+                            db.execute("INSERT INTO staff_local_password_events VALUES(?,?,?,?)",(new_id(),actor,now,"password-changed"))
+                            changed=True
+        if not changed:_deny()

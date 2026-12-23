@@ -2,6 +2,8 @@
 
 LFC-owned internal convention authority for Louisiana Furry Convention, LLC. This repository owns organization, convention, staff authorization and operations; Registration owns transactions/badges/admission, Website is the one unified public/attendee and staff presentation. No separate staff website or direct registration database access.
 
+**Development 0.1.0-dev.36 — [Private Staff password rotation](docs/transactions/014.13-PRIVATE_STAFF_PASSWORD_ROTATION.md).** Exact active client proof, current password and fresh MFA, atomic verifier update, all-client proof revocation, redacted audit and additive schema18. No recovery bypass, actual accounts or implicit bench migration.
+
 **Development 0.1.0-dev.35 — [Private Staff login HTTPS](docs/transactions/014.12-PRIVATE_STAFF_LOGIN_HTTPS.md).** Exact loopback invitation-only login, own account and logout, separate TEST TLS/secret keys and protected startup. Actual packaged HTTPS fixture passed; no enrollment, native/Web login or LAN endpoint.
 
 **Development 0.1.0-dev.34 — [Invited local synthetic Staff credentials](docs/transactions/014.11-INVITED_LOCAL_STAFF_CREDENTIALS.md).** Additive schema17, exact reviewed invitation activation, Argon2id + encrypted TOTP, current-role Windows/Android audience scopes, logout and offboarding; isolated source and packaged tests only. No live endpoint, actual account enrollment or bench migration.
@@ -35,7 +37,7 @@ LFC-owned internal convention authority for Louisiana Furry Convention, LLC. Thi
 
 ## Local build/test/run
 
-Current development service artifact is dev.35 against Foundation65; current signed connected cohort remains Staff33 pending exact repins and explicit schema17 continuity review; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
+Current development service artifact is dev.36 against Foundation65; current signed connected cohort remains Staff33 pending exact repins and explicit schema18 continuity review; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
 
 Use Python 3.12 compatible runtime. First prepare the **exact** Foundation test candidate from its pinned clean Git checkout following Foundation README (`scripts/release.py candidate`, explicit temporary test key; no publication). Keep artifact directory outside this checkout. Both pinned upstream artifacts are independently verified before the Python package is imported, no automatic download or upgrade. Native/platform/production acceptance separate.
 

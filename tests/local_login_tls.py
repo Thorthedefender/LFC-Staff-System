@@ -1,7 +1,7 @@
 """Actual packaged private Staff login listener and invitation fixture."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import time
+from time import time,sleep
 import http.client,json,os,select,ssl,subprocess,sys
 ROOT=Path(__file__).resolve().parents[1]
 package=Path(sys.argv[2]).resolve()
@@ -90,13 +90,23 @@ def run(candidate):
             status,account=request("account",{"client":"windows-staff"},token)
             assert status==200 and account=={"actor_id":actor,"handle":"test-worker","client":"windows-staff","expires_at":value["expires_at_epoch"]}
             assert request("login",body)[0]==403
-            assert request("logout",{"client":"windows-staff"},token)==(200,{"state":"closed"})
+            rotation={"client":"windows-staff","current_password":pw.decode(),"new_password":"Synthetic-new-Staff-passphrase","otp":body["otp"]}
+            assert request("change-password",rotation,token)[0]==403 # Same MFA step consumed by login.
+            sleep(30-time()%30+0.4)
+            rotation["otp"]=otp(seed,int(time())//30)
+            assert request("change-password",rotation,token)==(200,{"state":"password-changed","login_required":True})
             assert request("account",{"client":"windows-staff"},token)[0]==403
+            sleep(30-time()%30+0.4)
+            body["otp"]=otp(seed,int(time())//30)
+            assert request("login",body)[0]==403
+            body["password"]=rotation["new_password"]
+            status,next_access=request("login",body);assert status==200
+            assert request("logout",{"client":"windows-staff"},next_access["access_token"])==(200,{"state":"closed"})
             with LocalStore(StoreConfig(store_path,"LFC-Staff-System","test")) as store:
                 creds=LocalStaffCredentials(store,SecretValue(wrap))
                 assert creds.inspect(token,"windows-staff")=={"active":False}
         finally:
             process.terminate();out,err=process.communicate(timeout=10)
-            assert not any(s in out+err for s in (pw.decode(),gift.secret,seed.hex()))
-        print("Actual packaged isolated Staff HTTPS login, account, MFA replay, logout, startup/host/Origin/CA/route and audience denials passed.")
+            assert not any(s in out+err for s in (pw.decode(),gift.secret,seed.hex(),"Synthetic-new-Staff-passphrase"))
+        print("Actual packaged isolated Staff HTTPS login, account, MFA replay, fresh password rotation, logout, startup/host/Origin/CA/route and audience denials passed.")
 if __name__=="__main__":run(Path(sys.argv[1]).resolve())

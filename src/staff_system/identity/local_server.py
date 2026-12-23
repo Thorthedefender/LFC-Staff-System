@@ -20,6 +20,7 @@ FIELDS={
     "login":{"handle","password","otp","client"},
     "account":{"client"},
     "logout":{"client"},
+    "change-password":{"client","current_password","new_password","otp"},
 }
 UNAUTHENTICATED={"login"}
 MAX_BODY=4096
@@ -40,7 +41,7 @@ class LocalCredentialProvider:
             raise DomainError("STAFF_TEST_STORE_REQUIRED")
         self.root,self.key,self.clock=root,key,clock
         contract=json.loads(files("staff_system.identity").joinpath("local-credentials-v1.json").read_text())
-        if contract!={"version":"1.0.0","provider":"LFC-Staff-System","profile":"test",
+        if contract!={"version":"1.1.0","provider":"LFC-Staff-System","profile":"test",
             "path":PREFIX+"{command}","issuer":ISSUER,"mfa_acr":ACR,"client_audiences":AUDIENCES,
             "access_seconds":ACCESS_SECONDS,"commands":{name:sorted(fields) for name,fields in FIELDS.items()},
             "body_max_bytes":MAX_BODY,"enrollment_exposed":False,"production_authorized":False}:
@@ -63,6 +64,9 @@ class LocalCredentialProvider:
                 if command=="account":return 200,local.account(token,body["client"])
                 if command=="logout":
                     local.logout(token,body["client"]);return 200,{"state":"closed"}
+                if command=="change-password":
+                    local.change_password(token,body["client"],_secret(body["current_password"]),_secret(body["new_password"]),_secret(body["otp"]))
+                    return 200,{"state":"password-changed","login_required":True}
                 return 404,{"code":"NOT_FOUND"}
         except DomainError as exc:
             return (403,{"code":"DENIED"}) if str(exc)=="LOCAL_CREDENTIAL_DENIED" else (503,{"code":"UNAVAILABLE"})

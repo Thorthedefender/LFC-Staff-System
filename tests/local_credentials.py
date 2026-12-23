@@ -151,6 +151,29 @@ def run(candidate):
                 with self.assertRaises(DomainError):reopened.login("test-alice",self.password,self.code(),"android-staff")
                 self.assertTrue(reopened.inspect(a.token,"windows-staff")["active"])
 
+            def test_password_rotation_fresh_mfa_revokes_both_clients(self):
+                _,actor=self.enroll()
+                self.now+=30;a=self.login()
+                self.now+=30;b=self.login("android-staff")
+                new=SecretValue(b"Synthetic-replacement-passphrase")
+                with self.assertRaises(DomainError):
+                    self.creds.change_password(a.token,"android-staff",self.password,new,self.code())
+                with self.assertRaises(DomainError):
+                    self.creds.change_password(b.token,"android-staff",self.password,new,self.code())
+                self.now+=30
+                with self.assertRaises(DomainError):
+                    self.creds.change_password(a.token,"windows-staff",self.password,self.password,self.code())
+                self.creds.change_password(a.token,"windows-staff",self.password,new,self.code())
+                for access in (a,b):
+                    self.assertEqual(self.creds.inspect(access.token,access.client),{"active":False})
+                self.assertEqual(self.store.connection.execute("SELECT actor_id,kind FROM staff_local_password_events").fetchall(),[(actor,"password-changed")])
+                self.now+=30
+                with self.assertRaises(DomainError):self.login()
+                fresh=self.login(password=new)
+                self.assertTrue(self.creds.inspect(fresh.token,"windows-staff")["active"])
+                row=self.store.connection.execute("SELECT salt,verifier FROM staff_local_credentials").fetchone()
+                self.assertNotIn(new.reveal_bytes(),row)
+
             def test_wrong_vault_and_clock_rollback(self):
                 self.enroll();self.now+=30
                 wrong=LocalStaffCredentials(self.store,SecretValue(b"Z"*32),clock=lambda:self.now)
