@@ -12,6 +12,15 @@
       "revision"
     ],
     "finance": [],
+    "hr-attendance-roster": [
+      "shift_id"
+    ],
+    "hr-attendance-transition": [
+      "shift_id",
+      "membership_id",
+      "review",
+      "target"
+    ],
     "hr-identity-roster": [],
     "hr-invite-approve": [
       "request_id",
@@ -169,5 +178,5 @@
     "expires_at_epoch",
     "staff_mfa"
   ],
-  "version": "1.3.0"
+  "version": "1.4.0"
 }
