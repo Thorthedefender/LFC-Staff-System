@@ -24,7 +24,7 @@ def run(candidate):
                 self.addCleanup(self.temp.cleanup)
                 self.store = LocalStore(StoreConfig(Path(self.temp.name), "LFC-Staff-System", "test"))
                 self.addCleanup(self.store.close)
-                self.assertEqual(migrate(self.store)["applied"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+                self.assertEqual(migrate(self.store)["applied"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
                 self.repo = StaffRepository(self.store)
                 self.org, self.other, self.con, self.venue = (new_id() for _ in range(4))
                 self.scope = EventScope(self.org, new_id())
@@ -87,9 +87,27 @@ def run(candidate):
                     MigrationRunner(store).apply((MIGRATIONS[0],))
                     with store.transaction() as db:
                         db.execute("INSERT INTO organizations VALUES(?,?)", (self.org, "Synthetic prior"))
-                    self.assertEqual(migrate(store)["applied"], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+                    self.assertEqual(migrate(store)["applied"], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
                     self.assertEqual(store.connection.execute("SELECT id FROM organizations").fetchall(), [(self.org,)])
                     self.assertTrue(verify_schema(store))
+
+            def test_schema16_to17_only_adds_private_credentials(self):
+                root=Path(self.temp.name)/"old-schema16"
+                with LocalStore(StoreConfig(root,"LFC-Staff-System","test")) as store:
+                    MigrationRunner(store).apply(MIGRATIONS[:16])
+                    from lfc_foundation.diagnostic import SqliteAudit
+                    SqliteAudit(store.connection,"LFC-Staff-System").create_schema()
+                    with store.transaction() as db:
+                        db.execute("INSERT INTO organizations VALUES(?,?)",(self.org,"Prior organization"))
+                    db=store.connection
+                    names=[x[0] for x in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'lfc_schema_migrations'")]
+                    old={n:db.execute(f"SELECT * FROM {n}").fetchall() for n in names}
+                    history=db.execute("SELECT * FROM lfc_schema_migrations ORDER BY number").fetchall()
+                    self.assertFalse(verify_schema(store))
+                    self.assertEqual(migrate(store)["applied"],[17])
+                    self.assertTrue(verify_schema(store))
+                    self.assertEqual(old,{n:db.execute(f"SELECT * FROM {n}").fetchall() for n in names})
+                    self.assertEqual(history,db.execute("SELECT * FROM lfc_schema_migrations WHERE number<=16 ORDER BY number").fetchall())
 
         result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(DomainTests))
         if not result.wasSuccessful():
