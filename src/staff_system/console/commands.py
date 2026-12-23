@@ -2,12 +2,18 @@
 from ..operations.directory import Directory
 from ..operations.shifts import Shifts
 from ..operations.hr import Personnel
+from ..operations.hr_identity import IdentityRoster
 from ..program import Programs
 from ..vendors import Vendors
 from ..identity import Invitations
 
 # Fields ordered to match provider-side service signature.
 LOCAL={
+    "hr-identity-roster":(IdentityRoster,"roster",()),
+    "hr-invite-request":(IdentityRoster,"request",("subject","display_name","role","expires")),
+    "hr-invite-approve":(IdentityRoster,"approve",("request_id","review")),
+    "hr-invite-issue":(IdentityRoster,"issue",("request_id","review")),
+    "hr-offboard":(IdentityRoster,"offboard",("membership_id","review")),
     "hr-roster":(Personnel,"roster",()),
     "hr-personnel-label":(Personnel,"set_label",("membership_id","revision","display_name")),
     "hr-shift-review":(Personnel,"review",("request_id","review","approve")),

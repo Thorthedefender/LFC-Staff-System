@@ -77,6 +77,9 @@ MIGRATIONS = (
     Migration(12, "Scoped HR personnel labels", (
         "CREATE TABLE staff_personnel_labels(membership_id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 100),revision INTEGER NOT NULL CHECK(revision>0),FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
     )),
+    Migration(13, "Scoped named invitation labels", (
+        "CREATE TABLE staff_invite_labels(invite_id TEXT PRIMARY KEY REFERENCES staff_invites(id),display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 100))",
+    )),
 )
 
 
