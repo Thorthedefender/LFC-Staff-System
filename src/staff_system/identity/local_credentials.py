@@ -205,6 +205,15 @@ class LocalStaffCredentials:
         return {"active":True,"iss":ISSUER,"aud":AUDIENCES[client],"sub":subject,"token_type":"Bearer",
                 "iat":issued,"exp":expires,"auth_time":issued,"acr":ACR,"scope":scopes}
 
+    def account(self,token,client):
+        client=_client(client)
+        row=self._live(self.store.connection,token,client,self._now())
+        if row is None:_deny()
+        actor,_,_,expires,_=row
+        handle=self.store.connection.execute("SELECT handle FROM staff_local_credentials WHERE actor_id=?",(actor,)).fetchone()
+        if handle is None:_deny()
+        return {"actor_id":actor,"handle":handle[0],"client":client,"expires_at":expires}
+
     def logout(self,token,client):
         client=_client(client);now=self._now();hashed=_digest(token);logged_out=False
         with self.store.transaction() as db:

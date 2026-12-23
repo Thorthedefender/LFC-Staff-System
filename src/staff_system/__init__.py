@@ -1,2 +1,2 @@
 """LFC Staff-System owning service."""
-VERSION = "0.1.0-dev.34"
+VERSION = "0.1.0-dev.35"
