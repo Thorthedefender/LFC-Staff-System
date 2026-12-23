@@ -12,6 +12,17 @@
       "revision"
     ],
     "finance": [],
+    "hr-personnel-label": [
+      "membership_id",
+      "revision",
+      "display_name"
+    ],
+    "hr-roster": [],
+    "hr-shift-review": [
+      "request_id",
+      "review",
+      "approve"
+    ],
     "incident-queue": [
       "limit"
     ],
@@ -139,5 +150,5 @@
     "expires_at_epoch",
     "staff_mfa"
   ],
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

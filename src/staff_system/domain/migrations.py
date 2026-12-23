@@ -74,6 +74,9 @@ MIGRATIONS = (
         "CREATE TABLE vendor_settlement_checks(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,application_id TEXT NOT NULL,order_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id),state TEXT NOT NULL CHECK(state IN ('eligible-review','denied','unknown')),proof_sha256 TEXT,as_of TEXT,checked_at INTEGER NOT NULL,FOREIGN KEY(org_id,edition_id,application_id) REFERENCES vendor_applications(org_id,edition_id,id),FOREIGN KEY(id) REFERENCES staff_desk_receipts(id))",
         "CREATE INDEX vendor_settlement_scope ON vendor_settlement_checks(org_id,edition_id,application_id,checked_at)",
     )),
+    Migration(12, "Scoped HR personnel labels", (
+        "CREATE TABLE staff_personnel_labels(membership_id TEXT PRIMARY KEY,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 100),revision INTEGER NOT NULL CHECK(revision>0),FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+    )),
 )
 
 

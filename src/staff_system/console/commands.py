@@ -1,12 +1,16 @@
 """Exact command field registry; owning services retain policy checks."""
 from ..operations.directory import Directory
 from ..operations.shifts import Shifts
+from ..operations.hr import Personnel
 from ..program import Programs
 from ..vendors import Vendors
 from ..identity import Invitations
 
 # Fields ordered to match provider-side service signature.
 LOCAL={
+    "hr-roster":(Personnel,"roster",()),
+    "hr-personnel-label":(Personnel,"set_label",("membership_id","revision","display_name")),
+    "hr-shift-review":(Personnel,"review",("request_id","review","approve")),
     "directory":(Directory,"list_members",()),
     "shifts":(Shifts,"list_shifts",()),
     "shift-create":(Shifts,"create",("shift_id","department","name","starts","ends","capacity")),

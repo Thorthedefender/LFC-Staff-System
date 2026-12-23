@@ -75,6 +75,7 @@ class ConsoleProvider:
                         result=desk.invoke(st,rt,scope,body["action"],body["resource"],body["body"],body["operation_id"])
                     elif command=="finance":result=StaffFinance(desk).reconciliation(st,rt,scope)
                     else:result=StaffFinance(desk).verify_vendor(st,rt,scope,body["application"])
+                if command.startswith("hr-") and result=="conflict":return 409,{"code":"conflict"}
                 if result is None:return 404,{"code":"NOT_FOUND"}
                 if result=="denied":return 403,{"code":"DENIED"}
                 if type(result) is list:result={"items":result}
