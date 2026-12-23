@@ -20,6 +20,7 @@ def run(candidate):
         from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.operations import Directory,Shifts
+        from staff_system.operations.hr import Personnel
 
         class OperationsTests(unittest.TestCase):
             def setUp(self):
@@ -77,6 +78,46 @@ def run(candidate):
                 self.assertEqual(self.shifts.review(self.manager,self.scope,pending["id"],True),"approved")
                 self.assertEqual(self.shifts.assign(self.manager,self.scope,shift,self.members[0]),"full")
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],1)
+
+            def test_hr_named_roster_exact_review_and_actor_binding(self):
+                hr=Personnel(self.auth)
+                self.assertEqual(hr.set_label(self.manager,self.scope,self.volunteer_member,0,"Synthetic Riley"),"updated")
+                self.assertEqual(hr.set_label(self.manager,self.scope,self.volunteer_member,0,"Stale"),"conflict")
+                with self.assertRaises(DomainError):hr.roster(self.volunteer,self.scope)
+                with self.assertRaises(DomainError):hr.roster(self.manager,self.other)
+                shift=self.create(capacity=2)
+                request=self.shifts.apply(self.volunteer,self.scope,shift)["id"]
+                projection=hr.roster(self.manager,self.scope)
+                self.assertEqual(projection["departments"],[{"id":self.dept,"name":"Synthetic operations"}])
+                self.assertFalse(projection["limited"])
+                self.assertEqual(next(r for r in projection["personnel"] if r["membership_id"]==self.volunteer_member)["display_name"],"Synthetic Riley")
+                review=projection["pending"][0];self.assertEqual(review["member"],"Synthetic Riley")
+                self.assertEqual(review["shift_name"],"Synthetic shift");self.assertTrue(review["can_approve"])
+                self.assertEqual(hr.review(self.approver,self.scope,request,review["review"],True),"conflict")
+                self.assertEqual(hr.set_label(self.manager,self.scope,self.volunteer_member,1,"Synthetic Casey"),"updated")
+                self.assertEqual(hr.review(self.manager,self.scope,request,review["review"],True),"conflict")
+                current=hr.roster(self.manager,self.scope)["pending"][0]
+                self.assertEqual(self.shifts.assign(self.manager,self.scope,shift,self.members[1]),"assigned")
+                self.assertEqual(hr.review(self.manager,self.scope,request,current["review"],True),"conflict")
+                current=hr.roster(self.manager,self.scope)["pending"][0]
+                self.assertEqual(current["assigned"],1)
+                self.assertEqual(hr.review(self.manager,self.scope,request,current["review"],True),"approved")
+                self.assertEqual(hr.review(self.manager,self.scope,request,current["review"],True),"denied")
+                self.assertEqual(hr.roster(self.manager,self.scope)["pending"],[])
+                self.assertEqual(self.store.connection.execute("SELECT state FROM staff_volunteer_requests WHERE id=?",(request,)).fetchone()[0],"approved")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],2)
+
+            def test_hr_own_request_and_offboard_denial(self):
+                hr=Personnel(self.auth);shift=self.create()
+                own=self.shifts.apply(self.manager,self.scope,shift)["id"]
+                self.assertEqual(hr.roster(self.manager,self.scope)["pending"],[])
+                self.assertEqual(hr.review(self.manager,self.scope,own,"0"*64,True),"denied")
+                volunteer=self.shifts.apply(self.volunteer,self.scope,shift)["id"]
+                item=hr.roster(self.manager,self.scope)["pending"][0]
+                self.assertEqual(self.auth.offboard(self.manager,self.scope,self.volunteer_member),"offboarded")
+                self.assertEqual(hr.review(self.manager,self.scope,volunteer,item["review"],True),"denied")
+                self.assertEqual(hr.set_label(self.manager,self.scope,self.volunteer_member,0,"Denied"),"denied")
+                self.assertEqual(hr.roster(self.manager,self.scope)["pending"],[])
 
             def test_overlap_and_nonoverlap(self):
                 first=self.create("09","11",2);overlap=self.create("10","12",2);next_shift=self.create("11","12",2)

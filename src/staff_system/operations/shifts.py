@@ -122,18 +122,22 @@ class Shifts:
         self.authority.require(principal, scope, MANAGE, shift, "shift")
         with self.store.transaction() as db:
             self.authority.require(principal, scope, MANAGE, shift, "shift")
-            item = db.execute("SELECT r.membership_id,r.state,m.actor_id FROM staff_volunteer_requests r JOIN staff_memberships m ON m.id=r.membership_id WHERE r.id=? AND r.org_id=? AND r.edition_id=? AND r.shift_id=?",
-                              (request_id,scope.org_id,scope.edition_id,shift)).fetchone()
-            if not item or item[2] == principal.actor_id:
-                return "denied"
-            if item[1] != "pending":
-                return item[1]
-            if approve:
-                assigned = self._assign(db,scope,shift,item[0])
-                if assigned not in ("assigned","already-assigned"):
-                    return assigned
-            state = "approved" if approve else "rejected"
-            db.execute("UPDATE staff_volunteer_requests SET state=?,reviewer=? WHERE id=? AND state='pending'",(state,principal.actor_id,request_id))
-            self._event(db,scope,principal.actor_id,shift,request_id,state)
-            self.authority.audit(db,principal,scope,MANAGE,shift)
-            return state
+            return self._review(db, principal, scope, shift, request_id, approve)
+
+    def _review(self, db, principal, scope, shift, request_id, approve):
+        self.authority.require(principal, scope, MANAGE, shift, "shift")
+        item = db.execute("SELECT r.membership_id,r.state,m.actor_id FROM staff_volunteer_requests r JOIN staff_memberships m ON m.id=r.membership_id WHERE r.id=? AND r.org_id=? AND r.edition_id=? AND r.shift_id=?",
+                          (request_id,scope.org_id,scope.edition_id,shift)).fetchone()
+        if not item or item[2] == principal.actor_id:
+            return "denied"
+        if item[1] != "pending":
+            return item[1]
+        if approve:
+            assigned = self._assign(db,scope,shift,item[0])
+            if assigned not in ("assigned","already-assigned"):
+                return assigned
+        state = "approved" if approve else "rejected"
+        db.execute("UPDATE staff_volunteer_requests SET state=?,reviewer=? WHERE id=? AND state='pending'",(state,principal.actor_id,request_id))
+        self._event(db,scope,principal.actor_id,shift,request_id,state)
+        self.authority.audit(db,principal,scope,MANAGE,shift)
+        return state

@@ -79,6 +79,20 @@ def run(candidate):
                                 shift=new_id()
                                 self.assertEqual(call("shift-create",{"shift_id":shift,"department":department,"name":"Synthetic shift","starts":"2027-01-01T00:00:00.000Z","ends":"2027-01-01T02:00:00.000Z","capacity":2})[0],200)
                                 self.assertEqual(call("shifts",token=volunteer)[1]["items"][0]["id"],shift)
+                                self.assertEqual(call("hr-roster",token=volunteer)[0],403)
+                                self.assertEqual(call("hr-roster",s=wrong)[0],403)
+                                request=call("shift-apply",{"shift":shift},token=volunteer)[1]["id"]
+                                projected=call("hr-roster")[1]
+                                member=next(row for row in projected["personnel"] if row["role"]=="volunteer")
+                                self.assertEqual(call("hr-personnel-label",{"membership_id":member["membership_id"],"revision":0,"display_name":"Synthetic Riley"}),(200,{"state":"updated"}))
+                                self.assertEqual(call("hr-personnel-label",{"membership_id":member["membership_id"],"revision":0,"display_name":"Stale"})[0],409)
+                                review=call("hr-roster")[1]["pending"][0]
+                                self.assertEqual(review["member"],"Synthetic Riley")
+                                body={"request_id":request,"review":review["review"],"approve":True}
+                                self.assertEqual(call("hr-shift-review",body,token=admins[1])[0],409)
+                                self.assertEqual(call("hr-shift-review",body),(200,{"state":"approved"}))
+                                self.assertEqual(call("hr-shift-review",body)[0],403)
+                                self.assertEqual(call("hr-roster")[1]["pending"],[])
                                 self.assertEqual(call("program-admin",token=volunteer)[0],403)
                                 room=new_id()
                                 self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10})[0],200)
@@ -154,7 +168,7 @@ def run(candidate):
                                             self.assertEqual(ncall(command,admins[0])[0],403)
                                             self.assertEqual(ncall(command,s=wrong)[0],403)
                                             self.assertEqual(ncall(command,body={"unexpected":True})[0],400)
-                                        for command in ("directory","room-create","vendor-review","finance","incident-queue","invite-request"):
+                                        for command in ("directory","room-create","vendor-review","finance","incident-queue","invite-request","hr-roster","hr-personnel-label","hr-shift-review"):
                                             self.assertEqual(ncall(command)[0],404)
                                     finally:nserver.shutdown();nthread.join(3)
                                 ambiguous=ConsoleProvider(root,native_trust,TwoAudience(),profile="test",clock=lambda:1000)
