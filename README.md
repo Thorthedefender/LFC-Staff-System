@@ -2,6 +2,8 @@
 
 LFC-owned internal convention authority for Louisiana Furry Convention, LLC. This repository owns organization, convention, staff authorization and operations; Registration owns transactions/badges/admission, Website is the one unified public/attendee and staff presentation. No separate staff website or direct registration database access.
 
+**Development 0.1.0-dev.35 — [Private Staff login HTTPS](docs/transactions/014.12-PRIVATE_STAFF_LOGIN_HTTPS.md).** Exact loopback invitation-only login, own account and logout, separate TEST TLS/secret keys and protected startup. Actual packaged HTTPS fixture passed; no enrollment, native/Web login or LAN endpoint.
+
 **Development 0.1.0-dev.34 — [Invited local synthetic Staff credentials](docs/transactions/014.11-INVITED_LOCAL_STAFF_CREDENTIALS.md).** Additive schema17, exact reviewed invitation activation, Argon2id + encrypted TOTP, current-role Windows/Android audience scopes, logout and offboarding; isolated source and packaged tests only. No live endpoint, actual account enrollment or bench migration.
 
 **Development 0.1.0-dev.33 — Staff Round 3 exact Foundation65 runtime repin.** All dev32 reviewed restricted existing-member role changes and owning policies are unchanged; current source candidate Foundation 0.1.0-dev.65 pinned. Actual local health/readiness API, validated configuration and Foundation lifecycle/contract/data integration, plus Staff-owned organizations, conventions, venues, editions and departments with checksummed migrations, event-scoped queries and lifecycle. Staff-owned identity binding/membership and role grants, two-person invitation approval, one-time federated MFA acceptance, event scope, offboarding and transactional audit; scoped staff directory, bounded shifts, capacity/conflict checked assignments and one-step volunteer scheduling approval without new role granting. Protected backend operations use fresh verified proofs; actual issuer and secure public transport remain deployment gates. No external listener, real accounts or official release.
@@ -33,7 +35,7 @@ LFC-owned internal convention authority for Louisiana Furry Convention, LLC. Thi
 
 ## Local build/test/run
 
-Current development service artifact is dev.34 against Foundation65; current signed connected cohort remains Staff33 pending exact repins and explicit schema17 continuity review; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
+Current development service artifact is dev.35 against Foundation65; current signed connected cohort remains Staff33 pending exact repins and explicit schema17 continuity review; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
 
 Use Python 3.12 compatible runtime. First prepare the **exact** Foundation test candidate from its pinned clean Git checkout following Foundation README (`scripts/release.py candidate`, explicit temporary test key; no publication). Keep artifact directory outside this checkout. Both pinned upstream artifacts are independently verified before the Python package is imported, no automatic download or upgrade. Native/platform/production acceptance separate.
 
