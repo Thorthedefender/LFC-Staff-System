@@ -80,6 +80,10 @@ MIGRATIONS = (
     Migration(13, "Scoped named invitation labels", (
         "CREATE TABLE staff_invite_labels(invite_id TEXT PRIMARY KEY REFERENCES staff_invites(id),display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 100))",
     )),
+    Migration(14, "Scoped assigned shift attendance", (
+        "CREATE TABLE staff_shift_attendance(shift_id TEXT NOT NULL,membership_id TEXT NOT NULL,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('present','checked-out','no-show')),revision INTEGER NOT NULL CHECK(revision>0),updated_at INTEGER NOT NULL CHECK(updated_at>=0),updated_by TEXT NOT NULL REFERENCES staff_identities(actor_id),PRIMARY KEY(shift_id,membership_id),FOREIGN KEY(shift_id,membership_id) REFERENCES staff_shift_assignments(shift_id,membership_id),FOREIGN KEY(org_id,edition_id,shift_id) REFERENCES staff_shifts(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+        "CREATE TABLE staff_shift_attendance_events(id TEXT PRIMARY KEY,shift_id TEXT NOT NULL,membership_id TEXT NOT NULL,org_id TEXT NOT NULL,edition_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES staff_identities(actor_id),revision INTEGER NOT NULL CHECK(revision>0),from_state TEXT NOT NULL CHECK(from_state IN ('scheduled','present')),to_state TEXT NOT NULL CHECK(to_state IN ('present','checked-out','no-show')),timestamp INTEGER NOT NULL CHECK(timestamp>=0),UNIQUE(shift_id,membership_id,revision),FOREIGN KEY(shift_id,membership_id) REFERENCES staff_shift_assignments(shift_id,membership_id),FOREIGN KEY(org_id,edition_id,shift_id) REFERENCES staff_shifts(org_id,edition_id,id),FOREIGN KEY(org_id,edition_id,membership_id) REFERENCES staff_memberships(org_id,edition_id,id))",
+    )),
 )
 
 
