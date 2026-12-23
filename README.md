@@ -31,6 +31,8 @@ LFC-owned internal convention authority for Louisiana Furry Convention, LLC. Thi
 
 ## Local build/test/run
 
+Current exact local service artifact is dev.31 against Foundation61; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
+
 Use Python 3.12 compatible runtime. First prepare the **exact** Foundation test candidate from its pinned clean Git checkout following Foundation README (`scripts/release.py candidate`, explicit temporary test key; no publication). Keep artifact directory outside this checkout. Both pinned upstream artifacts are independently verified before the Python package is imported, no automatic download or upgrade. Native/platform/production acceptance separate.
 
 ```sh
@@ -38,7 +40,7 @@ PYTHONPATH=src python -m staff_system --foundation-candidate /path/to/candidate 
 PYTHONPATH=src python -m staff_system --foundation-candidate /path/to/candidate --config config/example.json --port 8080 serve
 python tests/smoke.py /path/to/candidate
 python scripts/build.py
-python dist/lfc-staff-system-0.1.0-dev.18.pyz --foundation-candidate /path/to/candidate doctor
+python dist/lfc-staff-system-0.1.0-dev.31.pyz --foundation-candidate /path/to/candidate doctor
 ```
 
 Local listener binds literal 127.0.0.1 only, accepts no credentials; `/healthz` and `/readyz` return bounded JSON. No write routes; unknown routes rejected. Stop with Ctrl-C. The zipapp is independent source, no bundled Python runtime/Foundation, verified upstream bytes staged only in a temporary private directory. The test uses actual HTTP, ephemeral port, source/packaged runs, deterministic build and tamper/config denial. No container/production networking. Python standard-library transitional local runtime selected under Rules 1/1.1; no external app framework. No GitHub Actions workflow configured or run.
