@@ -9,7 +9,7 @@ from ..identity.native_staff import STAFF_ANDROID,REG_ANDROID,ANDROID_ROUTE,LEGA
 from ..incidents import Incidents
 from ..integration.desk_client import RegDeskClient,StaffDesk,OPERATIONS
 from ..finance import StaffFinance
-from .commands import LOCAL,FIELDS,ANDROID_COMMANDS,ANDROID_ONLY_FIELDS
+from .commands import LOCAL,FIELDS,ANDROID_COMMANDS,ANDROID_ONLY_FIELDS,ROLE_COMMANDS
 from ..logistics.dashboard import Dashboard
 from ..logistics.workboard import Workboard
 from .views import program_admin,vendor_admin
@@ -31,6 +31,7 @@ class ConsoleProvider:
 
     def invoke(self,token,reg_token,org,event,command,body):
         if self.route==ANDROID_ROUTE and command not in ANDROID_COMMANDS:return 404,{"code":"NOT_FOUND"}
+        if command in ROLE_COMMANDS and reg_token is not None:return 403,{"code":"DENIED"}
         expected=ANDROID_ONLY_FIELDS.get(command) if self.route==ANDROID_ROUTE and command in ANDROID_ONLY_FIELDS else FIELDS.get(command)
         if expected is None or type(body) is not dict or set(body)!=set(expected):
             return 400,{"code":"INVALID_REQUEST"}

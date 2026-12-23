@@ -2,7 +2,7 @@
 
 LFC-owned internal convention authority for Louisiana Furry Convention, LLC. This repository owns organization, convention, staff authorization and operations; Registration owns transactions/badges/admission, Website is the one unified public/attendee and staff presentation. No separate staff website or direct registration database access.
 
-**Development 0.1.0-dev.31 — Staff 014.08: Foundation61 common runtime.** Foundation 0.1.0-dev.61 pinned by the current source manifest. Actual local health/readiness API, validated configuration and Foundation lifecycle/contract/data integration, plus Staff-owned organizations, conventions, venues, editions and departments with checksummed migrations, event-scoped queries and lifecycle. Staff-owned identity binding/membership and role grants, two-person invitation approval, one-time federated MFA acceptance, event scope, offboarding and transactional audit; scoped staff directory, bounded shifts, capacity/conflict checked assignments and one-step volunteer scheduling approval without new role granting. Protected backend operations use fresh verified proofs; actual issuer and secure public transport remain deployment gates. No external listener, real accounts or official release.
+**Development 0.1.0-dev.32 — Staff 014.09: restricted reviewed existing-member role changes.** Foundation 0.1.0-dev.62 pinned by the current source manifest. Actual local health/readiness API, validated configuration and Foundation lifecycle/contract/data integration, plus Staff-owned organizations, conventions, venues, editions and departments with checksummed migrations, event-scoped queries and lifecycle. Staff-owned identity binding/membership and role grants, two-person invitation approval, one-time federated MFA acceptance, event scope, offboarding and transactional audit; scoped staff directory, bounded shifts, capacity/conflict checked assignments and one-step volunteer scheduling approval without new role granting. Protected backend operations use fresh verified proofs; actual issuer and secure public transport remain deployment gates. No external listener, real accounts or official release.
 
 - [Build and scope plan](docs/BUILD_SCOPE_PLAN.md)
 - [001 evidence](docs/transactions/001-SCAFFOLD.md)
@@ -31,7 +31,7 @@ LFC-owned internal convention authority for Louisiana Furry Convention, LLC. Thi
 
 ## Local build/test/run
 
-Current exact local service artifact is dev.31 against Foundation61; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
+Current development service artifact is dev.32 against Foundation62; older fixture-specific examples below retain their historical pins. See the [current cross-repository handoff](https://github.com/Thorthedefender/LFC-Foundation/blob/main/docs/ECOSYSTEM_HANDOFF.md) for the reviewed connected cohort.
 
 Use Python 3.12 compatible runtime. First prepare the **exact** Foundation test candidate from its pinned clean Git checkout following Foundation README (`scripts/release.py candidate`, explicit temporary test key; no publication). Keep artifact directory outside this checkout. Both pinned upstream artifacts are independently verified before the Python package is imported, no automatic download or upgrade. Native/platform/production acceptance separate.
 
@@ -40,7 +40,7 @@ PYTHONPATH=src python -m staff_system --foundation-candidate /path/to/candidate 
 PYTHONPATH=src python -m staff_system --foundation-candidate /path/to/candidate --config config/example.json --port 8080 serve
 python tests/smoke.py /path/to/candidate
 python scripts/build.py
-python dist/lfc-staff-system-0.1.0-dev.31.pyz --foundation-candidate /path/to/candidate doctor
+python dist/lfc-staff-system-0.1.0-dev.32.pyz --foundation-candidate /path/to/candidate doctor
 ```
 
 Local listener binds literal 127.0.0.1 only, accepts no credentials; `/healthz` and `/readyz` return bounded JSON. No write routes; unknown routes rejected. Stop with Ctrl-C. The zipapp is independent source, no bundled Python runtime/Foundation, verified upstream bytes staged only in a temporary private directory. The test uses actual HTTP, ephemeral port, source/packaged runs, deterministic build and tamper/config denial. No container/production networking. Python standard-library transitional local runtime selected under Rules 1/1.1; no external app framework. No GitHub Actions workflow configured or run.
@@ -77,3 +77,7 @@ For a **new isolated test store**, use `PYTHONPATH=src python -m staff_system --
 
 
 **014.08 — Foundation61 common department affiliation runtime:** [Evidence](docs/transactions/014.08-FOUNDATION61_DEPARTMENT_RUNTIME.md). Exact signed Foundation61 pin; Staff console 1.5, migration 15, reviewed department affiliation and owning authorization unchanged. No Android/owner route expansion or real HR data.
+
+**014.09 (local domain WIP):** restricted existing-member role change with exact clean invitation-derived role provenance, independent dual review, atomic grant diff/history/audit, and post-change fresh-proof enforcement. [Domain evidence](docs/transactions/014.09-REVIEWED_STAFF_ROLE_CHANGES_DOMAIN.md). No API/native exposure or artifact promotion in this increment.
+
+**014.09 — dual-reviewed ordinary existing-member role transition:** six exact current Staff-only console 1.6 commands, direct and actual TLS tests, restricted clean invitation templates with unchanged grant expiry, fresh proof epoch and atomic audit. [Domain and transport evidence](docs/transactions/014.09-REVIEWED_STAFF_ROLE_CHANGES_DOMAIN.md). Prior signed sequence7 remains immutable; current Windows integration and cohort acceptance separate. No real accounts or privilege changes.

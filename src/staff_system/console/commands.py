@@ -5,12 +5,24 @@ from ..operations.hr import Personnel
 from ..operations.hr_identity import IdentityRoster
 from ..operations.attendance import Attendance
 from ..operations.departments import DepartmentAffiliations
+from ..operations.roles import RoleChanges
 from ..program import Programs
 from ..vendors import Vendors
 from ..identity import Invitations
 
 # Fields ordered to match provider-side service signature.
+ROLE_COMMANDS={
+    "hr-role-roster":(RoleChanges,"roster",()),
+    "hr-role-preview":(RoleChanges,"preview",('membership_id', 'role')),
+    "hr-role-request":(RoleChanges,"request",('membership_id', 'role', 'review')),
+    "hr-role-review":(RoleChanges,"review",('request_id',)),
+    "hr-role-approve":(RoleChanges,"approve",('request_id', 'review')),
+    "hr-role-commit":(RoleChanges,"commit",('request_id', 'review')),
+}
+
+
 LOCAL={
+    **ROLE_COMMANDS,
     "hr-department-roster":(DepartmentAffiliations,"roster",()),
     "hr-department-preview":(DepartmentAffiliations,"preview",("membership_id","department_id")),
     "hr-department-confirm":(DepartmentAffiliations,"confirm",("membership_id","department_id","review")),

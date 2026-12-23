@@ -27,8 +27,9 @@ class StaffDirectory:
             raise DomainError("INVALID_SCOPE")
         rows = self.store.connection.execute(
             "SELECT g.action,g.effect,g.expires_at,g.revoked FROM staff_grants g JOIN staff_memberships m ON m.id=g.membership_id "
-            "JOIN staff_identities i ON i.actor_id=m.actor_id WHERE m.actor_id=? AND m.org_id=? AND m.edition_id=? AND m.state='active' AND i.active=1",
-            (principal.actor_id, scope.org_id, scope.edition_id)).fetchall()
+            "JOIN staff_identities i ON i.actor_id=m.actor_id WHERE m.actor_id=? AND m.org_id=? AND m.edition_id=? AND m.state='active' AND i.active=1 "
+            "AND NOT EXISTS (SELECT 1 FROM staff_role_change_events r WHERE r.membership_id=m.id AND r.timestamp>=?)",
+            (principal.actor_id, scope.org_id, scope.edition_id, principal.issued_at)).fetchall()
         return tuple(Grant(principal.actor_id, "staff", scope.org_id, scope.edition_id, action, effect, expires, revoked=bool(revoked))
                      for action, effect, expires, revoked in rows)
 
