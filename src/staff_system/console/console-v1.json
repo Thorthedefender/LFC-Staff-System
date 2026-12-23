@@ -55,6 +55,27 @@
       "revision",
       "display_name"
     ],
+    "hr-role-approve": [
+      "request_id",
+      "review"
+    ],
+    "hr-role-commit": [
+      "request_id",
+      "review"
+    ],
+    "hr-role-preview": [
+      "membership_id",
+      "role"
+    ],
+    "hr-role-request": [
+      "membership_id",
+      "role",
+      "review"
+    ],
+    "hr-role-review": [
+      "request_id"
+    ],
+    "hr-role-roster": [],
     "hr-roster": [],
     "hr-shift-review": [
       "request_id",
@@ -188,5 +209,5 @@
     "expires_at_epoch",
     "staff_mfa"
   ],
-  "version": "1.5.0"
+  "version": "1.6.0"
 }
