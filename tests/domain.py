@@ -24,7 +24,7 @@ def run(candidate):
                 self.addCleanup(self.temp.cleanup)
                 self.store = LocalStore(StoreConfig(Path(self.temp.name), "LFC-Staff-System", "test"))
                 self.addCleanup(self.store.close)
-                self.assertEqual(migrate(self.store)["applied"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+                self.assertEqual(migrate(self.store)["applied"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
                 self.repo = StaffRepository(self.store)
                 self.org, self.other, self.con, self.venue = (new_id() for _ in range(4))
                 self.scope = EventScope(self.org, new_id())
@@ -87,11 +87,11 @@ def run(candidate):
                     MigrationRunner(store).apply((MIGRATIONS[0],))
                     with store.transaction() as db:
                         db.execute("INSERT INTO organizations VALUES(?,?)", (self.org, "Synthetic prior"))
-                    self.assertEqual(migrate(store)["applied"], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+                    self.assertEqual(migrate(store)["applied"], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
                     self.assertEqual(store.connection.execute("SELECT id FROM organizations").fetchall(), [(self.org,)])
                     self.assertTrue(verify_schema(store))
 
-            def test_schema16_to18_only_adds_private_credentials_and_audit(self):
+            def test_schema16_to19_only_adds_private_credentials_and_audit(self):
                 root=Path(self.temp.name)/"old-schema16"
                 with LocalStore(StoreConfig(root,"LFC-Staff-System","test")) as store:
                     MigrationRunner(store).apply(MIGRATIONS[:16])
@@ -104,12 +104,12 @@ def run(candidate):
                     old={n:db.execute(f"SELECT * FROM {n}").fetchall() for n in names}
                     history=db.execute("SELECT * FROM lfc_schema_migrations ORDER BY number").fetchall()
                     self.assertFalse(verify_schema(store))
-                    self.assertEqual(migrate(store)["applied"],[17,18])
+                    self.assertEqual(migrate(store)["applied"],[17,18,19])
                     self.assertTrue(verify_schema(store))
                     self.assertEqual(old,{n:db.execute(f"SELECT * FROM {n}").fetchall() for n in names})
                     self.assertEqual(history,db.execute("SELECT * FROM lfc_schema_migrations WHERE number<=16 ORDER BY number").fetchall())
 
-            def test_schema17_to18_preserves_prior_credential_rows(self):
+            def test_schema17_to19_preserves_prior_credential_rows(self):
                 root=Path(self.temp.name)/"old-schema17"
                 with LocalStore(StoreConfig(root,"LFC-Staff-System","test")) as store:
                     MigrationRunner(store).apply(MIGRATIONS[:17])
@@ -133,7 +133,7 @@ def run(candidate):
                     before={n:db.execute(f"SELECT * FROM {n}").fetchall() for n in tables}
                     history=db.execute("SELECT * FROM lfc_schema_migrations ORDER BY number").fetchall()
                     self.assertFalse(verify_schema(store))
-                    self.assertEqual(migrate(store)["applied"],[18])
+                    self.assertEqual(migrate(store)["applied"],[18,19])
                     self.assertTrue(verify_schema(store))
                     self.assertEqual(before,{n:db.execute(f"SELECT * FROM {n}").fetchall() for n in tables})
                     self.assertEqual(history,db.execute("SELECT * FROM lfc_schema_migrations WHERE number<=17 ORDER BY number").fetchall())

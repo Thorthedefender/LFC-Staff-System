@@ -1,7 +1,8 @@
 """Owning Staff synthetic credentials, strictly invited and independently MFA-bound.
 
 No self-registration, public endpoint, external credential import, arbitrary
-scope selection, password recovery, or production identity authority.
+scope selection or production identity authority. Recovery is a separate optional
+TEST-only provider that retains the existing authenticator.
 """
 from dataclasses import dataclass,field
 from hashlib import sha256
@@ -260,6 +261,7 @@ class LocalStaffCredentials:
                             salt,verifier=fresh(new)
                             db.execute("UPDATE staff_local_credentials SET salt=?,verifier=? WHERE actor_id=?",(salt,verifier,actor))
                             db.execute("UPDATE staff_local_access SET revoked=1 WHERE actor_id=?",(actor,))
+                            db.execute("UPDATE staff_local_recovery_codes SET consumed=1 WHERE actor_id=?",(actor,))
                             db.execute("INSERT INTO staff_local_password_events VALUES(?,?,?,?)",(new_id(),actor,now,"password-changed"))
                             changed=True
         if not changed:_deny()
