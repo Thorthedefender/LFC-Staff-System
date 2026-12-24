@@ -21,6 +21,11 @@ from .local_mfa import SeedVault,check
 ISSUER="https://staff-local-account.synthetic.invalid"
 ACR="urn:lfc:test:staff-password-totp"
 AUDIENCES={"windows-staff":"lfc-staff-api","android-staff":"lfc-staff-android-api"}
+# A distinct account-only browser proof is never admitted by the native
+# endpoint or the native Staff authority introspector.
+BROWSER_CLIENT="website-staff"
+BROWSER_AUDIENCE="lfc-staff-website-local-api"
+BROWSER_SCOPE="staff.account.self"
 # Initial reviewed ordinary roles only; privileged invitations remain federated.
 ROLES=frozenset(("volunteer","registration-desk","badge-operator"))
 ACCESS_SECONDS=1600
@@ -166,7 +171,11 @@ class LocalStaffCredentials:
         return actor,scopes
 
     def login(self,handle,password,code,client):
-        handle=_handle(handle);password=normalized(password);client=_client(client);now=self._now();access=None
+        return self._login(handle,password,code,_client(client))
+
+    def _login(self,handle,password,code,client):
+        if client not in (*AUDIENCES,BROWSER_CLIENT):_deny()
+        handle=_handle(handle);password=normalized(password);now=self._now();access=None
         with self.store.transaction() as db:
             if self._budget(db,now):
                 result=self._authenticate(db,handle,password,code,now)
@@ -176,6 +185,9 @@ class LocalStaffCredentials:
                     count=db.execute("SELECT count(*) FROM staff_local_access WHERE actor_id=? AND revoked=0 AND expires_at>?",(actor,now)).fetchone()[0]
                     if count<MAX_ACTIVE:
                         token=token_urlsafe(32);expires=now+ACCESS_SECONDS
+                        # Browser access is intentionally only a self-account
+                        # proof, not a Staff operations, HR or Reg proof.
+                        if client==BROWSER_CLIENT:scopes=BROWSER_SCOPE
                         db.execute("INSERT INTO staff_local_access VALUES(?,?,?,?,?,?,0)",(_digest(token),actor,client,now,expires,scopes))
                         self._event(db,actor,"login",now);access=LocalStaffAccess(token,client,expires)
         if access is None:_deny()
@@ -215,23 +227,31 @@ class LocalStaffCredentials:
         return {"actor_id":actor,"handle":handle[0],"client":client,"expires_at":expires}
 
     def logout(self,token,client):
-        client=_client(client);now=self._now();hashed=_digest(token);logged_out=False
+        return self._logout(token,_client(client))
+
+    def _logout(self,token,client):
+        if client not in (*AUDIENCES,BROWSER_CLIENT):_deny()
+        now=self._now();hashed=_digest(token);logged_out=False
         with self.store.transaction() as db:
             row=self._live(db,token,client,now)
-            if row is not None:
+            if row is not None and (client!=BROWSER_CLIENT or row[4]==BROWSER_SCOPE):
                 db.execute("UPDATE staff_local_access SET revoked=1 WHERE digest=?",(hashed,))
                 self._event(db,row[0],"logout",now);logged_out=True
         if not logged_out:_deny()
 
     def change_password(self,token,client,current,new,code):
-        client=_client(client);_digest(token);now=self._now()
+        return self._change_password(token,_client(client),current,new,code)
+
+    def _change_password(self,token,client,current,new,code):
+        if client not in (*AUDIENCES,BROWSER_CLIENT):_deny()
+        _digest(token);now=self._now()
         current=normalized(current);new=normalized(new)
         if current==new:_deny()
         changed=False
         with self.store.transaction() as db:
             if self._budget(db,now):
                 row=self._live(db,token,client,now)
-                if row is not None:
+                if row is not None and (client!=BROWSER_CLIENT or row[4]==BROWSER_SCOPE):
                     actor=row[0]
                     handle=db.execute("SELECT handle FROM staff_local_credentials WHERE actor_id=?",(actor,)).fetchone()
                     if handle is not None:

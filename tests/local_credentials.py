@@ -17,7 +17,8 @@ def run(candidate):
         from staff_system.domain import EventScope,StaffRepository,DomainError,migrate
         from staff_system.identity import StaffAuthority,Invitations,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
-        from staff_system.identity.local_credentials import LocalStaffCredentials,ISSUER
+        from staff_system.identity.local_credentials import LocalStaffCredentials,ISSUER,BROWSER_CLIENT,BROWSER_AUDIENCE,BROWSER_SCOPE
+        from staff_system.identity.browser_credentials import BrowserStaffCredentials
         from staff_system.identity.local_mfa import otp
 
         class Tests(unittest.TestCase):
@@ -173,6 +174,64 @@ def run(candidate):
                 self.assertTrue(self.creds.inspect(fresh.token,"windows-staff")["active"])
                 row=self.store.connection.execute("SELECT salt,verifier FROM staff_local_credentials").fetchone()
                 self.assertNotIn(new.reveal_bytes(),row)
+
+            def test_distinct_browser_self_account_proof_and_rotation(self):
+                inv,actor=self.enroll()
+                browser=BrowserStaffCredentials(self.store,self.key,clock=lambda:self.now)
+                self.now+=30;native=self.login()
+                with self.assertRaises(DomainError):browser.account(native.token)
+                with self.assertRaises(DomainError):browser.login("test-alice",self.password,self.code())
+                self.now+=30
+                with self.assertRaises(DomainError):self.login(BROWSER_CLIENT)
+                web=browser.login("test-alice",self.password,self.code())
+                self.assertEqual(web.client,BROWSER_CLIENT)
+                self.assertEqual(browser.account(web.token),{"actor_id":actor,"handle":"test-alice","client":BROWSER_CLIENT,
+                    "audience":BROWSER_AUDIENCE,"org_id":self.scope.org_id,"event_id":self.scope.edition_id,
+                    "role":"volunteer","expires_at":web.expires_at})
+                self.assertEqual(self.store.connection.execute("SELECT scopes FROM staff_local_access WHERE client=?",(BROWSER_CLIENT,)).fetchone(),(BROWSER_SCOPE,))
+                for client in ("windows-staff","android-staff",BROWSER_CLIENT):
+                    self.assertEqual(self.creds.inspect(web.token,client),{"active":False})
+                    with self.assertRaises(DomainError):self.creds.account(web.token,client)
+                with self.assertRaises(DomainError):self.creds.trust(BROWSER_CLIENT)
+                with self.assertRaises(DomainError):self.creds.introspector(BROWSER_CLIENT)
+                self.assertTrue(self.creds.inspect(native.token,"windows-staff")["active"])
+                self.now+=30
+                new=SecretValue(b"New-synthetic-web-passphrase")
+                browser.change_password(web.token,self.password,new,self.code())
+                self.assertEqual(self.creds.inspect(native.token,"windows-staff"),{"active":False})
+                with self.assertRaises(DomainError):browser.account(web.token)
+                self.now+=30
+                with self.assertRaises(DomainError):browser.login("test-alice",self.password,self.code())
+                fresh=browser.login("test-alice",new,self.code())
+                self.assertEqual(browser.account(fresh.token)["actor_id"],actor)
+                browser.logout(fresh.token)
+                with self.assertRaises(DomainError):browser.account(fresh.token)
+
+            def test_browser_role_epoch_and_grant_expiry(self):
+                from staff_system.operations.roles import RoleChanges
+                inv,actor=self.enroll()
+                browser=BrowserStaffCredentials(self.store,self.key,clock=lambda:self.now)
+                self.now+=30;web=browser.login("test-alice",self.password,self.code())
+                a,b=self.admin_tokens;roles=RoleChanges(self.admin)
+                preview=roles.preview(a,self.scope,inv.membership_id,"registration-desk")
+                request=roles.request(a,self.scope,inv.membership_id,"registration-desk",preview["review"])
+                req=request["request_id"];review=roles.review(b,self.scope,req)
+                self.assertEqual(roles.approve(b,self.scope,req,review["review"]),"approved")
+                review=roles.review(a,self.scope,req)
+                self.assertEqual(roles.commit(a,self.scope,req,review["review"]),"updated")
+                with self.assertRaises(DomainError):browser.account(web.token)
+                self.now+=30
+                fresh=browser.login("test-alice",self.password,self.code())
+                self.assertEqual(browser.account(fresh.token)["role"],"registration-desk")
+                # Isolated fixture: expire all grants while bearer is still
+                # within its 1600-second lifetime, without changing the role.
+                expiry=self.now+10
+                with self.store.transaction() as db:
+                    db.execute("UPDATE staff_grants SET expires_at=? WHERE membership_id=? AND revoked=0",(expiry,inv.membership_id))
+                self.now=expiry
+                self.assertLess(self.now,fresh.expires_at)
+                with self.assertRaises(DomainError):browser.account(fresh.token)
+                with self.assertRaises(DomainError):browser.login("test-alice",self.password,self.code())
 
             def test_wrong_vault_and_clock_rollback(self):
                 self.enroll();self.now+=30
