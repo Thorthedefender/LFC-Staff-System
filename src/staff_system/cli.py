@@ -17,16 +17,16 @@ def main():
     parser.add_argument("--local-login-tls-key",type=Path)
     parser.add_argument("--local-login-wrap-key",type=Path)
     parser.add_argument("--confirm-private-test-login",action="store_true")
-    parser.add_argument("command", choices=("doctor", "serve", "migrate","local-login-serve"))
+    parser.add_argument("command", choices=("doctor", "serve", "migrate","local-login-serve","local-browser-login-serve"))
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("Port outside local range.")
     login_args=(args.local_login_cert,args.local_login_tls_key,args.local_login_wrap_key)
-    if args.command=="local-login-serve":
+    if args.command in ("local-login-serve","local-browser-login-serve"):
         if not args.confirm_private_test_login or any(p is None for p in login_args):
             parser.error("Explicit private TEST login configuration and confirmation required.")
     elif args.confirm_private_test_login or any(p is not None for p in login_args):
-        parser.error("Private login configuration is valid only for local-login-serve.")
+        parser.error("Private login configuration is valid only for an explicit local login listener.")
     try:
         with verified_foundation(args.foundation_candidate):
             from lfc_foundation.config import load_config
@@ -34,9 +34,9 @@ def main():
             from .http_server import LocalServer
             config = load_config(args.config)
             store_root = args.store_root.absolute() if args.store_root is not None else None
-            if args.command=="local-login-serve":
+            if args.command in ("local-login-serve","local-browser-login-serve"):
                 from .identity.local_operator import serve
-                return serve(config,store_root,*login_args,args.port)
+                return serve(config,store_root,*login_args,args.port,browser=args.command=="local-browser-login-serve")
             if args.command == "migrate":
                 if config.profile != "test" or store_root is None:
                     raise ValueError("Explicit test store required.")

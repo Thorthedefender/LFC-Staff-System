@@ -75,13 +75,17 @@ class LocalCredentialProvider:
 
 
 class LocalCredentialServer(HTTPServer):
+    provider_type=LocalCredentialProvider
+
+    def handler_type(self):return Handler
+
     # Single-threaded and bounded handshake/body timeout limits concurrent KDF
     # work on the TEST bench. Owning persistent rate budget is separate.
     def __init__(self,provider,tls,*,profile,port=0):
-        if profile!="test" or type(provider) is not LocalCredentialProvider or type(tls) is not TlsServerPolicy:
+        if profile!="test" or type(provider) is not self.provider_type or type(tls) is not TlsServerPolicy:
             raise DomainError("STAFF_TEST_STORE_REQUIRED")
         self.provider,self.tls=provider,tls.context()
-        super().__init__(("127.0.0.1",port),Handler)
+        super().__init__(("127.0.0.1",port),self.handler_type())
         self.authority=f"127.0.0.1:{self.server_port}"
 
     def get_request(self):
@@ -94,6 +98,7 @@ class LocalCredentialServer(HTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    prefix,fields,unauthenticated=PREFIX,FIELDS,UNAUTHENTICATED
     def log_message(self,*args):pass
 
     def respond(self,status,value):
@@ -114,11 +119,11 @@ class Handler(BaseHTTPRequestHandler):
                 or any(self.headers.get_all(k) is not None for k in ("Cookie","Origin","Referer","Forwarded","X-Real-IP","Proxy-Authorization","Sec-Fetch-Site","Sec-Fetch-Mode","Transfer-Encoding"))
                 or any(k.lower().startswith("x-forwarded-") for k in self.headers.keys())):
             return self.respond(403,{"code":"DENIED"})
-        if not self.path.startswith(PREFIX) or self.path[len(PREFIX):] not in FIELDS:
+        if not self.path.startswith(self.prefix) or self.path[len(self.prefix):] not in self.fields:
             return self.respond(404,{"code":"NOT_FOUND"})
-        command=self.path[len(PREFIX):]
+        command=self.path[len(self.prefix):]
         headers=self.headers.get_all("Authorization",[])
-        if command in UNAUTHENTICATED:
+        if command in self.unauthenticated:
             if headers:return self.respond(403,{"code":"DENIED"})
             token=None
         else:
