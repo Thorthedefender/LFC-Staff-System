@@ -2,6 +2,8 @@
 
 LFC-owned internal convention authority for Louisiana Furry Convention, LLC. This repository owns organization, convention, staff authorization and operations; Registration owns transactions/badges/admission, Website is the one unified public/attendee and staff presentation. No separate staff website or direct registration database access.
 
+**Development 0.1.0-dev.38 — [Private Staff password recovery with retained MFA](docs/transactions/014.15-PRIVATE_STAFF_RECOVERY.md).** Separate native and account-only browser TEST recovery listeners, one-use 24-hour code and fresh existing TOTP both at issue and reset; additive schema19, no role or MFA reset. Source/packaged copied schema and TLS regression pass. No implicit selected migration or live access.
+
 **Development 0.1.0-dev.37 — [Private browser Staff self-account provider](docs/transactions/014.14-PRIVATE_BROWSER_STAFF_ACCOUNT.md).** Separate verified loopback account-only issuer lane for invited ordinary Staff; native contract unchanged, schema18 unchanged, fresh MFA and shared account-level revocation. Browser-facing Website integration and exact cross-repository repins remain separate. No public issuer, HR, role mutation or production.
 
 **Development 0.1.0-dev.36 — [Private Staff password rotation](docs/transactions/014.13-PRIVATE_STAFF_PASSWORD_ROTATION.md).** Exact active client proof, current password and fresh MFA, atomic verifier update, all-client proof revocation, redacted audit and additive schema18. No recovery bypass, actual accounts or implicit bench migration.

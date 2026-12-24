@@ -1,0 +1,50 @@
+{
+  "version": "1.0.0",
+  "provider": "LFC-Staff-System",
+  "profile": "test",
+  "issuer": "https://staff-local-account.synthetic.invalid",
+  "mfa_acr": "urn:lfc:test:staff-password-totp",
+  "native": {
+    "path": "/local-staff-recovery/v1/{command}",
+    "clients": [
+      "android-staff",
+      "windows-staff"
+    ]
+  },
+  "browser": {
+    "path": "/local-staff-browser-recovery/v1/{command}",
+    "clients": [
+      "website-staff"
+    ]
+  },
+  "commands": {
+    "issue": {
+      "authentication": "exact-client-bearer-current-password-fresh-existing-totp",
+      "fields": [
+        "client",
+        "current_password",
+        "otp"
+      ],
+      "success": 200
+    },
+    "recover": {
+      "authentication": "exact-client-one-use-recovery-code-fresh-existing-totp",
+      "fields": [
+        "client",
+        "handle",
+        "new_password",
+        "otp",
+        "recovery_code"
+      ],
+      "success": 200
+    }
+  },
+  "code_seconds": 86400,
+  "code_bits": 256,
+  "one_active_code_per_account": true,
+  "body_max_bytes": 4096,
+  "mfa_reset": false,
+  "role_management": false,
+  "revoke_all_account_sessions_on_recovery": true,
+  "production_authorized": false
+}
