@@ -20,7 +20,9 @@ def vendor_admin(authority,token,scope):
     p=authority.authenticate(token)
     authority.require(p,scope,"staff.vendor.manage",scope.edition_id,"vendor")
     vals=(scope.org_id,scope.edition_id);db=authority.store.connection
+    # Preserve pending reviews and allocated-but-not-published work in the bounded view.
     rows=db.execute("SELECT a.id,a.name,a.kind,a.state,v.state,v.fee_minor FROM vendor_applications a LEFT JOIN vendor_allocations v ON a.id=v.application_id "
-                    "WHERE a.org_id=? AND a.edition_id=? ORDER BY a.id LIMIT 101",vals).fetchall()
+                    "WHERE a.org_id=? AND a.edition_id=? "
+                    "ORDER BY CASE WHEN a.state='pending' THEN 0 WHEN a.state='approved' AND v.state='allocated' THEN 1 ELSE 2 END,a.id LIMIT 101",vals).fetchall()
     return {"applications":[dict(zip(("id","name","kind","review_state","allocation_state","fee_minor"),r)) for r in rows[:100]],
             "truncated":len(rows)>100}
