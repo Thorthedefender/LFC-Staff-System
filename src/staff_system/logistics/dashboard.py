@@ -14,7 +14,9 @@ class Dashboard:
             params=values if manager else (*values,p.actor_id)
             clause="" if manager else " AND m.actor_id=? AND m.state='active'"
             tasks=db.execute("SELECT t.id,t.title,t.state,t.revision FROM logistics_tasks t JOIN staff_memberships m ON m.id=t.assignee_id "
-                             "WHERE t.org_id=? AND t.edition_id=?"+clause+" ORDER BY t.id LIMIT 101",params).fetchall()
+                             "WHERE t.org_id=? AND t.edition_id=?"+clause+
+                             " ORDER BY CASE t.state WHEN 'in-progress' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END,t.id LIMIT 101",
+                             params).fetchall()
             notices=db.execute("SELECT id,title,body FROM logistics_announcements WHERE org_id=? AND edition_id=? AND state='published' "
                                "ORDER BY occurred_at DESC,id LIMIT 101",values).fetchall()
             items=db.execute("SELECT i.id,i.name,i.total,i.total-coalesce(sum(CASE WHEN l.state='checked-out' THEN l.quantity ELSE 0 END),0) "
