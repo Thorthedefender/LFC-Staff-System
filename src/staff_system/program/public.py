@@ -3,6 +3,7 @@ from importlib.resources import files
 from pathlib import Path
 from http.server import HTTPServer,BaseHTTPRequestHandler
 import json,re
+from unicodedata import normalize
 from lfc_foundation.data import LocalStore,StoreConfig
 from lfc_foundation.contracts import compile_contract,validate_payload
 from lfc_foundation.permissions import ProviderPolicy,Resource,RequestScope
@@ -30,8 +31,12 @@ class PublicProgramProvider:
             scope=RequestScope(row[0],event)
             if not self.policy.evaluate("staff.event.public",scope,Resource("LFC-Staff-System","event",row[0],event,event,published=True),now=0).allowed:return 404,{"code":"NOT_FOUND"}
             if kind=="vendors":
-                vendors=store.connection.execute("SELECT a.id,a.name,a.kind FROM vendor_allocations v JOIN vendor_applications a ON a.id=v.application_id WHERE v.org_id=? AND v.edition_id=? AND v.state='published' ORDER BY a.name,a.id LIMIT 501",(row[0],event)).fetchall()
+                vendors=store.connection.execute("SELECT a.id,a.name,a.kind FROM vendor_allocations v JOIN vendor_applications a ON a.id=v.application_id WHERE v.org_id=? AND v.edition_id=? AND v.state='published' ORDER BY a.id LIMIT 501",(row[0],event)).fetchall()
                 if len(vendors)>500:return 503,{"code":"UNAVAILABLE"}
+                # The complete bounded directory is available here. Use a canonical
+                # case-insensitive name key for every client, preserving the original
+                # display spelling and exact reference as the stable tie-break.
+                vendors.sort(key=lambda v:(normalize("NFC",normalize("NFC",v[1]).casefold()),v[0]))
                 result={"event_id":event,"vendors":[{"id":v[0],"name":v[1],"kind":v[2]} for v in vendors]}
                 validate_payload(self.contract.operation("getPublicVendors").responses["200"],result)
                 return 200,result
