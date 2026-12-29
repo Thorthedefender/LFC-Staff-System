@@ -4,8 +4,12 @@ def program_admin(authority,token,scope):
     authority.require(p,scope,"staff.program.manage",scope.edition_id,"program")
     vals=(scope.org_id,scope.edition_id);db=authority.store.connection
     rooms=db.execute("SELECT id,name,capacity FROM program_rooms WHERE org_id=? AND edition_id=? ORDER BY id LIMIT 101",vals).fetchall()
-    apps=db.execute("SELECT id,title,state,minutes FROM panel_applications WHERE org_id=? AND edition_id=? ORDER BY id LIMIT 101",vals).fetchall()
-    items=db.execute("SELECT id,application_id,room_id,starts_at,ends_at,state,revision FROM program_items WHERE org_id=? AND edition_id=? ORDER BY id LIMIT 101",vals).fetchall()
+    # Prioritize actionable review rows before applying the existing bound.
+    apps=db.execute("SELECT id,title,state,minutes FROM panel_applications WHERE org_id=? AND edition_id=? "
+                    "ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,id LIMIT 101",vals).fetchall()
+    # Preserve chronological active schedule visibility; cancelled rows follow.
+    items=db.execute("SELECT id,application_id,room_id,starts_at,ends_at,state,revision FROM program_items WHERE org_id=? AND edition_id=? "
+                     "ORDER BY CASE WHEN state='cancelled' THEN 1 ELSE 0 END,starts_at,id LIMIT 101",vals).fetchall()
     return {"rooms":[dict(zip(("id","name","capacity"),r)) for r in rooms[:100]],
             "applications":[dict(zip(("id","title","state","minutes"),r)) for r in apps[:100]],
             "items":[dict(zip(("id","application_id","room_id","starts_at","ends_at","state","revision"),r)) for r in items[:100]],
