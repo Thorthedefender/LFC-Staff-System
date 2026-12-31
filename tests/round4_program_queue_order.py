@@ -83,6 +83,31 @@ class ProgramQueueOrder(unittest.TestCase):
         self.assertEqual(result["items"][0]["id"],live)
         self.assertEqual(len(result["items"]),100);self.assertTrue(result["truncated"])
 
+    def test_unscheduled_approved_not_hidden_by_existing_program_history(self):
+        # A cancelled item still owns its application reference; the current
+        # schedule command would return already-scheduled, not create another.
+        for n in range(1,102):
+            self.item(n,("scheduled","published","cancelled")[n%3],START)
+        ready=self.app(20000,"approved")
+        pending=self.app(20001,"pending")
+        result=self.view()
+        self.assertEqual([r["id"] for r in result["applications"][:2]],[pending,ready])
+        self.assertEqual(len(result["applications"]),100);self.assertTrue(result["truncated"])
+
+    def test_approved_unscheduled_and_existing_items_group_order(self):
+        self.item(1,"cancelled",START)
+        self.item(2,"published",START)
+        self.item(3,"scheduled",START)
+        low=self.app(20000,"approved");high=self.app(20001,"approved")
+        pending=self.app(20002,"pending");rejected=self.app(20003,"rejected")
+        self.item(4,"published",START,self.other)
+        result=self.view()
+        self.assertEqual([r["id"] for r in result["applications"]],
+                         [pending,low,high,ident(10001),ident(10002),ident(10003),rejected])
+        self.assertFalse(result["truncated"])
+        self.assertEqual(set(result["applications"][0]),{"id","title","state","minutes"})
+        self.assertEqual([r["id"] for r in self.view(self.other)["applications"]],[ident(10004)])
+
     def test_independent_event_and_exact_bound(self):
         for n in range(1,101):self.app(n,"pending")
         other=self.app(200,"pending",self.other)
