@@ -106,6 +106,10 @@ def run(candidate):
                                 self.assertEqual(call("room-create",room_body),(200,{"state":"created"}))
                                 self.assertEqual(call("room-create",dict(room_body,capacity=11)),(200,{"state":"conflict"}))
                                 self.assertEqual(call("room-create",dict(room_body,room_id=new_id())),(200,{"state":"conflict"}))
+                                vendor_pool={"pool":new_id(),"name":"Synthetic vendor pool","capacity":3,"fee":0}
+                                self.assertEqual(call("vendor-pool",vendor_pool),(200,{"state":"created"}))
+                                self.assertEqual(call("vendor-pool",vendor_pool),(200,{"state":"created"}))
+                                self.assertEqual(call("vendor-pool",dict(vendor_pool,fee=100)),(200,{"state":"conflict"}))
                                 self.assertEqual(call("program-admin")[1]["rooms"][0]["id"],room)
                                 self.assertEqual(call("program-admin",s=wrong)[0],403)
                                 incident=new_id()

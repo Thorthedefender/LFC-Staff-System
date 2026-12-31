@@ -17,7 +17,14 @@ class Vendors:
             raise DomainError("INVALID_VENDOR_POOL")
         self.authority.require(p,scope,ACTION,pool,"vendor")
         with self.store.transaction() as db:
+            self.authority.require(p,scope,ACTION,pool,"vendor")
+            # A committed exact creation can be acknowledged without
+            # changing allocation capacity or fees, even after closure.
+            existing=db.execute("SELECT name,capacity,fee_minor FROM vendor_pools WHERE id=? AND org_id=? AND edition_id=?",
+                                (pool,scope.org_id,scope.edition_id)).fetchone()
+            if existing==(name,capacity,fee):return "created"
             if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state IN ('draft','published')",(scope.edition_id,scope.org_id)).fetchone():return "unavailable"
+            if existing or db.execute("SELECT 1 FROM vendor_pools WHERE id=?",(pool,)).fetchone():return "conflict"
             db.execute("INSERT INTO vendor_pools VALUES(?,?,?,?,?,?)",(pool,scope.org_id,scope.edition_id,name,capacity,fee))
             self.authority.audit(db,p,scope,ACTION,pool)
             return "created"

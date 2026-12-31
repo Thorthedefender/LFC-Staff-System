@@ -57,6 +57,43 @@ def run(candidate):
                         self.assertEqual(client.request("GET",path,timeout=3).value["vendors"],[])
                         self.assertEqual(self.vendors.review(self.tokens[0],self.scope,b,True),"approved")
                     finally:server.shutdown();thread.join(3)
+            def test_pool_retry_conflict_and_closed_edition(self):
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,self.pool,"Synthetic booths",1,0),"created")
+                self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,self.pool,"Synthetic booths",2,0),"conflict")
+                self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,self.pool,"Synthetic booths",1,1000),"conflict")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM vendor_pools").fetchone()[0],1)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                StaffRepository(self.store).transition(self.scope,1,"closed")
+                self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,self.pool,"Synthetic booths",1,0),"created")
+                self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,new_id(),"New booths",1,0),"unavailable")
+                self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,self.pool,"Synthetic booths",2,0),"unavailable")
+                with self.assertRaises(DomainError):
+                    self.vendors.pool(self.tokens[0],self.other,self.pool,"Synthetic booths",1,0)
+
+            def test_pool_id_collision_in_second_authorized_event(self):
+                # Separate fixture operator authorized in the other event.
+                subject,actor=new_id(),new_id()
+                seed_test_operator(self.store,self.auth.trust,self.other,subject,actor,2000)
+                token=self.auth.introspector.issue(subject," ".join(ADMIN_ACTIONS)).access
+                self.assertEqual(self.vendors.pool(token,self.other,self.pool,"Synthetic booths",1,0),"conflict")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM vendor_pools").fetchone()[0],1)
+
+            def test_concurrent_exact_pool_creation(self):
+                from concurrent.futures import ThreadPoolExecutor
+                from threading import Barrier
+                barrier=Barrier(2);pool_id=new_id()
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                def create(_):
+                    with LocalStore(StoreConfig(self.root/"staff","LFC-Staff-System","test")) as store:
+                        authority=StaffAuthority(store,self.auth.trust,self.auth.introspector,clock=lambda:1000)
+                        barrier.wait(timeout=3)
+                        return Vendors(authority).pool(self.tokens[0],self.scope,pool_id,"Concurrent booths",5,0)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    self.assertEqual(list(pool.map(create,range(2))),["created","created"])
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM vendor_pools WHERE id=?",(pool_id,)).fetchone()[0],1)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before+1)
+
             def test_paid_publication_requires_settlement_and_scope(self):
                 paid=new_id();self.vendors.pool(self.tokens[0],self.scope,paid,"Paid booth",1,1000)
                 app=new_id();self.vendors.apply(self.tokens[1],self.scope,app,paid,"Paid fixture","dealer",1)
