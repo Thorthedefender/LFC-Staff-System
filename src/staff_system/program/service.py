@@ -22,8 +22,15 @@ class Programs:
         self.authority.require(p,scope,ACTION,room_id,"program")
         with self.store.transaction() as db:
             self.authority.require(p,scope,ACTION,room_id,"program")
+            # A retry with the same scoped identity observes the original
+            # creation without a duplicate row or audit, even after closure.
+            existing=db.execute("SELECT name,capacity FROM program_rooms WHERE id=? AND org_id=? AND edition_id=?",
+                                (room_id,scope.org_id,scope.edition_id)).fetchone()
+            if existing==(name,capacity):return "created"
             event=db.execute("SELECT state FROM editions WHERE org_id=? AND id=?",(scope.org_id,scope.edition_id)).fetchone()
             if not event or event[0] not in ("draft","published"):return "unavailable"
+            if existing or db.execute("SELECT 1 FROM program_rooms WHERE id=? OR (org_id=? AND edition_id=? AND name=?)",
+                                      (room_id,scope.org_id,scope.edition_id,name)).fetchone():return "conflict"
             db.execute("INSERT INTO program_rooms VALUES(?,?,?,?,?)",(room_id,scope.org_id,scope.edition_id,name,capacity))
             self.authority.audit(db,p,scope,ACTION,room_id)
             return "created"
@@ -59,11 +66,15 @@ class Programs:
         p=self.authority.authenticate(token);self.authority.require(p,scope,ACTION,item_id,"program")
         with self.store.transaction() as db:
             self.authority.require(p,scope,ACTION,item_id,"program")
+            existing=db.execute("SELECT application_id,room_id,starts_at,ends_at,state FROM program_items "
+                                "WHERE id=? AND org_id=? AND edition_id=?",(item_id,scope.org_id,scope.edition_id)).fetchone()
+            if existing and tuple(existing[:4])==(application,room,starts,ends):return existing[4]
             app=db.execute("SELECT applicant,minutes,state FROM panel_applications WHERE id=? AND org_id=? AND edition_id=?",(application,scope.org_id,scope.edition_id)).fetchone()
             event=db.execute("SELECT starts_at,ends_at,state FROM editions WHERE org_id=? AND id=?",(scope.org_id,scope.edition_id)).fetchone()
             if not app or app[2]!="approved" or not event or event[2] not in ("draft","published") or starts<event[0] or ends>event[1]:return "unavailable"
             if (parse_timestamp(ends)-parse_timestamp(starts)).total_seconds()!=app[1]*60:return "duration-conflict"
             if not db.execute("SELECT 1 FROM program_rooms WHERE id=? AND org_id=? AND edition_id=?",(room,scope.org_id,scope.edition_id)).fetchone():return "room-unavailable"
+            if existing or db.execute("SELECT 1 FROM program_items WHERE id=?",(item_id,)).fetchone():return "conflict"
             if db.execute("SELECT 1 FROM program_items WHERE application_id=?",(application,)).fetchone():return "already-scheduled"
             conflict=db.execute("SELECT 1 FROM program_items i JOIN panel_applications a ON a.id=i.application_id WHERE i.org_id=? AND i.edition_id=? AND i.state IN ('scheduled','published') AND (i.room_id=? OR a.applicant=?) AND i.starts_at<? AND i.ends_at>? LIMIT 1",(scope.org_id,scope.edition_id,room,app[0],ends,starts)).fetchone()
             if conflict:return "time-conflict"

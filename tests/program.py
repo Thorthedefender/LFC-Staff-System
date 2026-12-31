@@ -71,6 +71,45 @@ def run(candidate):
                         self.assertEqual(updated["items"],[])
                     finally:server.shutdown();thread.join(3)
 
+            def test_program_room_retries_and_name_conflicts(self):
+                room=new_id()
+                self.assertEqual(self.program.room(self.tokens[0],self.scope,room,"Another room",75),"created")
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.program.room(self.tokens[0],self.scope,room,"Another room",75),"created")
+                self.assertEqual(self.program.room(self.tokens[0],self.scope,room,"Changed room",75),"conflict")
+                self.assertEqual(self.program.room(self.tokens[0],self.scope,new_id(),"Another room",75),"conflict")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM program_rooms").fetchone()[0],3)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                StaffRepository(self.store).transition(self.scope,1,"closed")
+                self.assertEqual(self.program.room(self.tokens[0],self.scope,room,"Another room",75),"created")
+                self.assertEqual(self.program.room(self.tokens[0],self.scope,new_id(),"Fresh room",75),"unavailable")
+                with self.assertRaises(DomainError):
+                    self.program.room(self.tokens[0],self.other,room,"Another room",75)
+
+            def test_program_schedule_retries_and_conflicts(self):
+                first=self.apply(1,"First panel");second=self.apply(2,"Second panel")
+                item,state=self.schedule(first,self.room1,"09","10");self.assertEqual(state,"scheduled")
+                starts,ends="2027-01-01T09:00:00.000Z","2027-01-01T10:00:00.000Z"
+                def retry(app=first,room=self.room1,start=starts,end=ends):
+                    return self.program.schedule(self.tokens[0],self.scope,item,app,room,start,end)
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(retry(),"scheduled")
+                self.assertEqual(retry(room=self.room2),"conflict")
+                self.assertEqual(retry(app=second,room=self.room2),"conflict")
+                self.assertEqual(self.schedule(first,self.room2,"10","11")[1],"already-scheduled")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                self.assertEqual(self.program.publish(self.tokens[0],self.scope,item,0),"published")
+                self.assertEqual(retry(),"published")
+                self.assertEqual(self.program.cancel(self.tokens[0],self.scope,item,1),"cancelled")
+                self.assertEqual(retry(),"cancelled")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM program_items").fetchone()[0],1)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before+2)
+                StaffRepository(self.store).transition(self.scope,1,"closed")
+                self.assertEqual(retry(),"cancelled")
+                self.assertEqual(self.schedule(second,self.room2,"10","11")[1],"unavailable")
+                with self.assertRaises(DomainError):
+                    self.program.schedule(self.tokens[0],self.other,item,first,self.room1,starts,ends)
+
             def test_pending_and_scope_denial(self):
                 app=new_id();self.program.apply(self.tokens[1],self.scope,app,"Pending","Synthetic",60)
                 self.assertEqual(self.schedule(app,self.room1,"12","13")[1],"unavailable")

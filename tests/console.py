@@ -101,7 +101,11 @@ def run(candidate):
                                 self.assertEqual(call("hr-roster")[1]["pending"],[])
                                 self.assertEqual(call("program-admin",token=volunteer)[0],403)
                                 room=new_id()
-                                self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10})[0],200)
+                                room_body={"room_id":room,"name":"Synthetic room","capacity":10}
+                                self.assertEqual(call("room-create",room_body),(200,{"state":"created"}))
+                                self.assertEqual(call("room-create",room_body),(200,{"state":"created"}))
+                                self.assertEqual(call("room-create",dict(room_body,capacity=11)),(200,{"state":"conflict"}))
+                                self.assertEqual(call("room-create",dict(room_body,room_id=new_id())),(200,{"state":"conflict"}))
                                 self.assertEqual(call("program-admin")[1]["rooms"][0]["id"],room)
                                 self.assertEqual(call("program-admin",s=wrong)[0],403)
                                 incident=new_id()
