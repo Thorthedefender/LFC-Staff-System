@@ -77,6 +77,58 @@ def run(candidate):
                 self.assertEqual(self.inventory.checkout(admin,self.scope,second,item,self.bm,1),"checked-out")
                 self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],1)
 
+            def test_equipment_item_and_loan_ack_after_event_closure(self):
+                admin=self.admins[0];item,loan=new_id(),new_id()
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                payload={"item":item,"dept":self.dept,"name":"Synthetic radios","amount":2}
+                checkout={"loan":loan,"item":item,"membership":self.am,"amount":1}
+                def invoke(command,body,token=admin,scope=self.scope):
+                    return provider.invoke(token,scope.org_id,scope.edition_id,command,body)
+                self.assertEqual(invoke("item-create",payload),(200,{"state":"created"}))
+                self.assertEqual(invoke("equipment-checkout",checkout),(200,{"state":"checked-out"}))
+                self.assertEqual(self.auth.offboard(admin,self.scope,self.am),"offboarded")
+                repo=StaffRepository(self.store)
+                self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                def counts():
+                    return tuple(self.store.connection.execute("SELECT count(*) FROM "+table).fetchone()[0]
+                                 for table in ("logistics_items","logistics_loans","lfc_audit_v1"))
+                before=counts()
+                self.assertEqual(invoke("item-create",payload),(200,{"state":"created"}))
+                self.assertEqual(invoke("item-create",{**payload,"amount":3}),(409,{"code":"unavailable"}))
+                self.assertEqual(invoke("item-create",{**payload,"item":new_id()}),(409,{"code":"unavailable"}))
+                self.assertEqual(invoke("item-create",payload,self.a)[0],403)
+                self.assertEqual(invoke("item-create",payload,scope=self.other)[0],403)
+                self.assertEqual(invoke("equipment-checkout",checkout),(200,{"state":"checked-out"}))
+                self.assertEqual(invoke("equipment-checkout",{**checkout,"loan":new_id()})[0],409)
+                self.assertEqual(counts(),before)
+                self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],1)
+                self.assertEqual(invoke("equipment-return",{"loan":loan}),(200,{"state":"returned"}))
+                self.assertEqual(invoke("equipment-checkout",checkout),(200,{"state":"returned"}))
+                self.assertEqual(invoke("equipment-return",{"loan":loan}),(200,{"state":"returned"}))
+                self.assertEqual(counts(),(before[0],before[1],before[2]+1))
+                self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],2)
+
+            def test_concurrent_exact_inventory_item_and_loan(self):
+                admin=self.admins[0];item,loan=new_id(),new_id()
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                def count(table):
+                    return self.store.connection.execute("SELECT count(*) FROM "+table).fetchone()[0]
+                def twice(command,payload):
+                    barrier=Barrier(2)
+                    def attempt(_):
+                        barrier.wait(timeout=4)
+                        return provider.invoke(admin,self.scope.org_id,self.scope.edition_id,command,payload)
+                    with ThreadPoolExecutor(max_workers=2) as pool:return list(pool.map(attempt,(0,1)))
+                before=count("lfc_audit_v1")
+                payload={"item":item,"dept":self.dept,"name":"Synthetic printer","amount":1}
+                self.assertEqual(twice("item-create",payload),[(200,{"state":"created"})]*2)
+                self.assertEqual(count("logistics_items"),1)
+                self.assertEqual(twice("equipment-checkout",{"loan":loan,"item":item,"membership":self.bm,"amount":1}),[(200,{"state":"checked-out"})]*2)
+                self.assertEqual(count("logistics_loans"),1)
+                self.assertEqual(count("lfc_audit_v1"),before+2)
+                self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],0)
+
             def test_tasks_private_dash_announcements_and_offboard(self):
                 admin=self.admins[0];task,notice=new_id(),new_id()
                 self.assertEqual(self.work.create_task(admin,self.scope,task,self.dept,self.am,"Synthetic task"),"assigned")
@@ -179,6 +231,15 @@ def run(candidate):
                         self.assertEqual(request("task-create",self.admins[0],task),(200,{"state":"in-progress"}))
                         self.assertEqual(request("task-create",self.a,task)[0],403)
                         self.assertEqual(request("task-create",self.admins[0],{**task,"task":new_id()})[0],409)
+                        repo=StaffRepository(self.store)
+                        self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                        self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                        audit=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                        self.assertEqual(request("item-create",self.admins[0],body),(200,{"state":"created"}))
+                        self.assertEqual(request("item-create",self.admins[0],{**body,"amount":3})[0],409)
+                        self.assertEqual(request("item-create",self.admins[0],{**body,"item":new_id()})[0],409)
+                        self.assertEqual(request("dashboard",self.admins[0])[1]["inventory"][0]["available"],2)
+                        self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit)
                     finally:server.shutdown();thread.join(3)
 
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LogisticsTests))

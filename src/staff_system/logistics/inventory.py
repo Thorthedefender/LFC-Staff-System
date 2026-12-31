@@ -17,11 +17,14 @@ class Inventory:
         self.authority.require(p,scope,ACTION,item,"inventory")
         with self.store.transaction() as db:
             self.authority.require(p,scope,ACTION,item,"inventory")
-            if not active_edition(db,scope) or not department(db,scope,dept):
-                return "unavailable"
             old=db.execute("SELECT org_id,edition_id,department_id,name,total FROM logistics_items WHERE id=?",(item,)).fetchone()
             values=(scope.org_id,scope.edition_id,dept,name,amount)
-            if old:return "created" if tuple(old)==values else "conflict"
+            # An exact committed retry acknowledges the same stock record.
+            # Event closure still prohibits new inventory or changed facts.
+            if old and tuple(old)==values:return "created"
+            if not active_edition(db,scope) or not department(db,scope,dept):
+                return "unavailable"
+            if old:return "conflict"
             db.execute("INSERT INTO logistics_items VALUES(?,?,?,?,?,?)",(item,*values))
             self.authority.audit(db,p,scope,ACTION,item)
             return "created"
