@@ -29,8 +29,25 @@ class IdentityRoster:
             now=self.authority.now()
             event=db.execute("SELECT state FROM editions WHERE org_id=? AND id=?",(scope.org_id,scope.edition_id)).fetchone()
             can_request=grant and event is not None and event[0] in ("draft","published")
-            invites=db.execute("SELECT id FROM staff_invites WHERE org_id=? AND edition_id=? AND state IN ('pending','approved') AND expires_at>? ORDER BY id LIMIT ?",
-                (scope.org_id,scope.edition_id,now,LIMIT+1)).fetchall() if grant else []
+            # Rank actionable review/issuance candidates before the existing
+            # bounded probe, then earliest expiry and exact ID. Active scoped
+            # grant checks mirror invitation_snapshot's _grant_active; this
+            # ranking never grants authority or changes a review receipt.
+            invites=db.execute(
+                "WITH managers(actor_id) AS ("
+                "SELECT m.actor_id FROM staff_memberships m JOIN staff_identities i ON i.actor_id=m.actor_id "
+                "WHERE m.org_id=? AND m.edition_id=? AND m.state='active' AND i.active=1 "
+                "AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.membership_id=m.id AND g.action=? "
+                "AND g.effect='allow' AND g.revoked=0 AND g.expires_at>?) "
+                "AND NOT EXISTS (SELECT 1 FROM staff_grants g WHERE g.membership_id=m.id AND g.action=? "
+                "AND g.effect='deny' AND g.revoked=0 AND g.expires_at>?)) "
+                "SELECT id FROM staff_invites WHERE org_id=? AND edition_id=? AND state IN ('pending','approved') "
+                "AND expires_at>? ORDER BY CASE "
+                "WHEN state='pending' AND requester_id!=? AND requester_id IN managers THEN 0 "
+                "WHEN state='approved' AND requester_id=? AND approver_id IN managers THEN 0 ELSE 1 END, "
+                "expires_at,id LIMIT ?",
+                (scope.org_id,scope.edition_id,GRANT,now,GRANT,now,scope.org_id,scope.edition_id,now,
+                 p.actor_id,p.actor_id,LIMIT+1)).fetchall() if grant else []
             members=db.execute("SELECT id FROM staff_memberships WHERE org_id=? AND edition_id=? AND state='active' ORDER BY id LIMIT ?",
                 (scope.org_id,scope.edition_id,LIMIT+1)).fetchall() if revoke else []
             pending=[]
