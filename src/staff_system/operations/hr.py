@@ -64,8 +64,15 @@ class Personnel:
                                  (scope.org_id,scope.edition_id,LIMIT+1)).fetchall()
             departments = db.execute("SELECT id,name FROM departments WHERE org_id=? AND edition_id=? ORDER BY name,id LIMIT ?",
                                      (scope.org_id,scope.edition_id,LIMIT+1)).fetchall()
-            requests = db.execute("SELECT id FROM staff_volunteer_requests WHERE org_id=? AND edition_id=? AND state='pending' ORDER BY id LIMIT ?",
-                                  (scope.org_id,scope.edition_id,LIMIT+1)).fetchall()
+            # Match the existing review snapshot's self/active exclusions before
+            # the bounded probe. Prioritize earlier shifts, not random request IDs.
+            requests = db.execute(
+                "SELECT r.id FROM staff_volunteer_requests r JOIN staff_shifts s ON s.id=r.shift_id "
+                "JOIN staff_memberships m ON m.id=r.membership_id "
+                "WHERE r.org_id=? AND r.edition_id=? AND r.state='pending' "
+                "AND m.state='active' AND m.actor_id!=? "
+                "ORDER BY s.starts_at,r.id LIMIT ?",
+                (scope.org_id,scope.edition_id,principal.actor_id,LIMIT+1)).fetchall()
             limited = any(len(rows)>LIMIT for rows in (members,departments,requests))
             return {"limited":limited,"personnel":[self._member(row) for row in members[:LIMIT]
                      if self.authority.decision(principal,scope,READ,row[0],"membership").allowed],
