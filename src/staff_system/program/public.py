@@ -26,12 +26,33 @@ class PublicProgramProvider:
         if not (self.root/"staff.sqlite3").is_file():return 503,{"code":"UNAVAILABLE"}
         with LocalStore(StoreConfig(self.root,"LFC-Staff-System","test")) as store:
             if not verify_schema(store):return 503,{"code":"UNAVAILABLE"}
-            row=store.connection.execute("SELECT org_id,name,starts_at,ends_at FROM editions WHERE id=? AND state='published'",(event,)).fetchone()
-            if not row:return 404,{"code":"NOT_FOUND"}
+            # One bounded statement observes both publication state and rows.
+            # A published event with no visible entries still has an outer row;
+            # an unpublished/closed event has none. No separate read can mix
+            # a previously published event with a subsequently withdrawn list.
+            if kind=="vendors":
+                rows=store.connection.execute(
+                    "SELECT e.org_id,e.name,e.starts_at,e.ends_at,v.id,v.name,v.kind "
+                    "FROM editions e LEFT JOIN (SELECT x.org_id,x.edition_id,a.id,a.name,a.kind "
+                    "FROM vendor_allocations x JOIN vendor_applications a ON a.id=x.application_id "
+                    "WHERE x.edition_id=? AND x.state='published') v "
+                    "ON v.org_id=e.org_id AND v.edition_id=e.id "
+                    "WHERE e.id=? AND e.state='published' ORDER BY v.id LIMIT 501",(event,event)).fetchall()
+            else:
+                rows=store.connection.execute(
+                    "SELECT e.org_id,e.name,e.starts_at,e.ends_at,p.id,p.title,p.summary,p.room,p.starts_at,p.ends_at "
+                    "FROM editions e LEFT JOIN (SELECT i.org_id,i.edition_id,i.id,a.title,a.summary,r.name AS room,i.starts_at,i.ends_at "
+                    "FROM program_items i JOIN panel_applications a ON a.id=i.application_id JOIN program_rooms r ON r.id=i.room_id "
+                    "WHERE i.edition_id=? AND i.state='published' AND a.state='approved') p "
+                    "ON p.org_id=e.org_id AND p.edition_id=e.id WHERE e.id=? AND e.state='published' "
+                    "ORDER BY p.starts_at,p.id LIMIT 501",(event,event)).fetchall()
+            if not rows:return 404,{"code":"NOT_FOUND"}
+            row=rows[0][:4]
+            entries=[item[4:] for item in rows if item[4] is not None]
             scope=RequestScope(row[0],event)
             if not self.policy.evaluate("staff.event.public",scope,Resource("LFC-Staff-System","event",row[0],event,event,published=True),now=0).allowed:return 404,{"code":"NOT_FOUND"}
             if kind=="vendors":
-                vendors=store.connection.execute("SELECT a.id,a.name,a.kind FROM vendor_allocations v JOIN vendor_applications a ON a.id=v.application_id WHERE v.org_id=? AND v.edition_id=? AND v.state='published' ORDER BY a.id LIMIT 501",(row[0],event)).fetchall()
+                vendors=entries
                 if len(vendors)>500:return 503,{"code":"UNAVAILABLE"}
                 # The complete bounded directory is available here. Use a canonical
                 # case-insensitive name key for every client, preserving the original
@@ -40,7 +61,7 @@ class PublicProgramProvider:
                 result={"event_id":event,"vendors":[{"id":v[0],"name":v[1],"kind":v[2]} for v in vendors]}
                 validate_payload(self.contract.operation("getPublicVendors").responses["200"],result)
                 return 200,result
-            items=store.connection.execute("SELECT i.id,a.title,a.summary,r.name,i.starts_at,i.ends_at FROM program_items i JOIN panel_applications a ON a.id=i.application_id JOIN program_rooms r ON r.id=i.room_id WHERE i.org_id=? AND i.edition_id=? AND i.state='published' AND a.state='approved' ORDER BY i.starts_at,i.id LIMIT 501",(row[0],event)).fetchall()
+            items=entries
             if len(items)>500:return 503,{"code":"UNAVAILABLE"}
             public=[]
             for item in items:

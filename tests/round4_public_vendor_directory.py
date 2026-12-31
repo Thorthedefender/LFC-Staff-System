@@ -2,6 +2,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from lfc_foundation.permissions import ProviderPolicy
 from lfc_foundation.data import LocalStore,StoreConfig
 from lfc_foundation.values import new_id
 from staff_system.domain import EventScope,StaffRepository,migrate
@@ -72,5 +74,53 @@ class PublicVendorDirectory(unittest.TestCase):
         self.assertEqual(len(self.rows()),500)
         self.add(501,"Additional vendor")
         self.assertEqual(self.provider.get(self.scope.edition_id,"vendors"),(503,{"code":"UNAVAILABLE"}))
+
+    def panel(self):
+        event=self.scope.edition_id;org=self.scope.org_id
+        room,app,item=[new_id() for _ in range(3)]
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO program_rooms VALUES(?,?,?,?,?)",(room,org,event,"Fixture room",50))
+            db.execute("INSERT INTO panel_applications VALUES(?,?,?,?,?,?,?,?,?)",
+                       (app,org,event,self.actor,"Fixture panel","Fixture program",60,"approved",None))
+            db.execute("INSERT INTO program_items VALUES(?,?,?,?,?,?,?,?,?)",
+                       (item,org,event,app,room,"2027-01-01T09:00:00.000Z","2027-01-01T10:00:00.000Z","published",0))
+        return item
+
+    def publication_change(self,kind):
+        item=self.add(1000,"Fixture vendor") if kind=="vendors" else self.panel()
+        before=self.provider.get(self.scope.edition_id,kind)
+        self.assertEqual(before[0],200)
+        self.assertEqual(len(before[1][kind if kind=="vendors" else "items"]),1)
+        evaluate=ProviderPolicy.evaluate
+        called=[]
+        def interleave(policy,action,*args,**kwargs):
+            decision=evaluate(policy,action,*args,**kwargs)
+            if action=="staff.event.public" and not called:
+                # Commit an atomic event closure and withdrawal in the separate
+                # owner connection after the event was observed.
+                with self.store.transaction() as db:
+                    db.execute("UPDATE editions SET state='closed',revision=revision+1 WHERE id=?",(self.scope.edition_id,))
+                    table,key=("vendor_allocations","application_id") if kind=="vendors" else ("program_items","id")
+                    db.execute(f"UPDATE {table} SET state='cancelled' WHERE {key}=?",(item,))
+                called.append(True)
+            return decision
+        with patch.object(ProviderPolicy,"evaluate",interleave):
+            actual=self.provider.get(self.scope.edition_id,kind)
+        self.assertEqual(called,[True])
+        self.assertEqual(actual,before)
+        self.assertEqual(self.provider.get(self.scope.edition_id,kind),(404,{"code":"NOT_FOUND"}))
+
+    def test_vendor_rows_and_published_event_are_one_observation(self):
+        self.publication_change("vendors")
+
+    def test_program_rows_and_published_event_are_one_observation(self):
+        self.publication_change("program")
+
+    def test_published_program_empty_differs_from_closed_event(self):
+        status,data=self.provider.get(self.scope.edition_id)
+        self.assertEqual(status,200)
+        self.assertEqual(data["items"],[])
+        self.assertEqual(StaffRepository(self.store).transition(self.scope,1,"closed"),"updated")
+        self.assertEqual(self.provider.get(self.scope.edition_id),(404,{"code":"NOT_FOUND"}))
 
 if __name__=="__main__":unittest.main()
