@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+import sqlite3
 from lfc_foundation.data import LocalStore, StoreConfig
 from lfc_foundation.values import new_id
 from staff_system.domain import EventScope,StaffRepository,migrate
@@ -107,6 +108,47 @@ class ProgramQueueOrder(unittest.TestCase):
         self.assertFalse(result["truncated"])
         self.assertEqual(set(result["applications"][0]),{"id","title","state","minutes"})
         self.assertEqual([r["id"] for r in self.view(self.other)["applications"]],[ident(10004)])
+
+    def test_concurrent_program_edit_cannot_mix_review_rows(self):
+        item=self.item(1,"scheduled",START)
+        room=self.rooms[self.scope.edition_id]
+        before=self.view()
+        changes=[]
+        with sqlite3.connect(self.store.path,timeout=0,isolation_level=None) as writer:
+            def change():
+                writer.execute("BEGIN IMMEDIATE")
+                try:
+                    writer.execute("UPDATE program_rooms SET name='Revised room' WHERE id=?",(room,))
+                    writer.execute("UPDATE program_items SET state='cancelled',revision=1 WHERE id=?",(item,))
+                    writer.commit()
+                except BaseException:
+                    writer.rollback()
+                    raise
+            def interleave(sql):
+                if "FROM panel_applications a" not in sql or changes:return
+                try:change()
+                except sqlite3.OperationalError as exc:
+                    if "locked" not in str(exc):raise
+                    changes.append("blocked")
+                else:changes.append("committed")
+            self.store.connection.set_trace_callback(interleave)
+            try:actual=program_admin(self.authority,"fixture",self.scope)
+            finally:self.store.connection.set_trace_callback(None)
+            self.assertEqual(changes,["blocked"])
+            self.assertEqual(actual,before)
+            # The read completes without changing rows or retaining a lock.
+            change()
+        after=self.view()
+        self.assertEqual(after["rooms"][0]["name"],"Revised room")
+        self.assertEqual(after["items"][0]["state"],"cancelled")
+        self.assertEqual(after["items"][0]["revision"],1)
+
+    def test_local_grant_rechecked_inside_observation(self):
+        observed=[]
+        self.authority.require=lambda *args:observed.append(self.store.connection.in_transaction)
+        self.view()
+        self.assertEqual(observed,[False,True])
+        self.assertFalse(self.store.connection.in_transaction)
 
     def test_independent_event_and_exact_bound(self):
         for n in range(1,101):self.app(n,"pending")
