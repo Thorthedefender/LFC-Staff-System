@@ -79,6 +79,45 @@ def run(candidate):
                 self.assertEqual(self.shifts.assign(self.manager,self.scope,shift,self.members[0]),"full")
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],1)
 
+            def test_shift_create_exact_retry_and_changed_payload(self):
+                shift=self.create(capacity=2)
+                args=(self.manager,self.scope,shift,self.dept,"Synthetic shift",
+                      "2027-01-01T09:00:00.000Z","2027-01-01T11:00:00.000Z",2)
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.shifts.create(*args),"created")
+                self.assertEqual(self.shifts.create(*args[:-1],3),"conflict")
+                with self.assertRaises(DomainError):self.shifts.create(self.volunteer,*args[1:])
+                with self.assertRaises(DomainError):self.shifts.create(args[0],self.other,*args[2:])
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shifts").fetchone()[0],1)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                self.assertEqual(self.shifts.list_shifts(self.manager,self.scope)[0]["capacity"],2)
+
+            def test_shift_create_id_collision_in_other_authorized_event(self):
+                shift=self.create()
+                subject=new_id()
+                seed_test_operator(self.store,self.trust,self.other,subject,new_id(),self.now+10000)
+                other_manager=self.issuer.issue(subject," ".join(ADMIN_ACTIONS)).access
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.shifts.create(other_manager,self.other,shift,self.other_dept,"Synthetic shift",
+                    "2027-01-01T09:00:00.000Z","2027-01-01T11:00:00.000Z",1),"conflict")
+                self.assertEqual(self.shifts.list_shifts(other_manager,self.other),[])
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                self.assertEqual(len(self.shifts.list_shifts(self.manager,self.scope)),1)
+
+            def test_shift_create_retry_after_event_close(self):
+                shift=self.create()
+                repo=StaffRepository(self.store)
+                self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                args=(self.manager,self.scope,shift,self.dept,"Synthetic shift",
+                      "2027-01-01T09:00:00.000Z","2027-01-01T11:00:00.000Z",1)
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.shifts.create(*args),"created")
+                self.assertEqual(self.shifts.create(*args[:-1],2),"event-unavailable")
+                self.assertEqual(self.shifts.create(*args[:2],new_id(),*args[3:]),"event-unavailable")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shifts").fetchone()[0],1)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+
             def test_hr_named_roster_exact_review_and_actor_binding(self):
                 hr=Personnel(self.auth)
                 self.assertEqual(hr.set_label(self.manager,self.scope,self.volunteer_member,0,"Synthetic Riley"),"updated")

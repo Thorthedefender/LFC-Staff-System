@@ -77,7 +77,13 @@ def run(candidate):
 
                                 self.assertGreaterEqual(len(call("directory")[1]["items"]),4)
                                 shift=new_id()
-                                self.assertEqual(call("shift-create",{"shift_id":shift,"department":department,"name":"Synthetic shift","starts":"2027-01-01T00:00:00.000Z","ends":"2027-01-01T02:00:00.000Z","capacity":2})[0],200)
+                                shift_body={"shift_id":shift,"department":department,"name":"Synthetic shift","starts":"2027-01-01T00:00:00.000Z","ends":"2027-01-01T02:00:00.000Z","capacity":2}
+                                self.assertEqual(call("shift-create",shift_body),(200,{"state":"created"}))
+                                self.assertEqual(call("shift-create",shift_body),(200,{"state":"created"}))
+                                self.assertEqual(call("shift-create",{**shift_body,"capacity":3}),(200,{"state":"conflict"}))
+                                self.assertEqual(call("shift-create",shift_body,token=volunteer)[0],403)
+                                self.assertEqual(call("shift-create",shift_body,s=wrong)[0],403)
+                                self.assertEqual(len(call("shifts")[1]["items"]),1)
                                 self.assertEqual(call("shifts",token=volunteer)[1]["items"][0]["id"],shift)
                                 self.assertEqual(call("hr-roster",token=volunteer)[0],403)
                                 self.assertEqual(call("hr-roster",s=wrong)[0],403)

@@ -34,6 +34,11 @@ class Shifts:
         self.authority.require(principal, scope, MANAGE, shift_id, "shift")
         with self.store.transaction() as db:
             self.authority.require(principal, scope, MANAGE, shift_id, "shift")
+            # A lost acknowledgement can be reconciled with the exact scoped
+            # record even after the edition closes. Never recreate the shift.
+            existing = self._shift(db, scope, shift_id)
+            if existing and tuple(existing) == (shift_id, department, name, starts, ends, capacity):
+                return "created"
             event = db.execute("SELECT starts_at,ends_at,state FROM editions WHERE id=? AND org_id=?",
                                (scope.edition_id, scope.org_id)).fetchone()
             if not event or event[2] not in ("draft", "published") or starts < event[0] or ends > event[1]:
@@ -42,6 +47,8 @@ class Shifts:
                               (department, scope.org_id, scope.edition_id)).fetchone()
             if not dept:
                 return "department-unavailable"
+            if existing or db.execute("SELECT 1 FROM staff_shifts WHERE id=?", (shift_id,)).fetchone():
+                return "conflict"
             db.execute("INSERT INTO staff_shifts VALUES(?,?,?,?,?,?,?,?)",
                        (shift_id, scope.org_id, scope.edition_id, department, name, starts, ends, capacity))
             self.authority.audit(db, principal, scope, MANAGE, shift_id)
