@@ -94,6 +94,44 @@ def run(candidate):
                 self.assertEqual(self.auth.offboard(admin,self.scope,self.am),"offboarded")
                 with self.assertRaises(DomainError):self.dash.view(self.a,self.scope)
 
+            def test_task_creation_lost_ack_after_offboarding(self):
+                admin=self.admins[0];task=new_id()
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                payload={"task":task,"dept":self.dept,"assignee":self.am,"title":"Synthetic task"}
+                def submit(token=admin,scope=self.scope,value=payload):
+                    return provider.invoke(token,scope.org_id,scope.edition_id,"task-create",value)
+                self.assertEqual(submit(),(200,{"state":"assigned"}))
+                self.assertEqual(self.work.advance(self.a,self.scope,task,0,"in-progress"),"in-progress")
+                self.assertEqual(self.auth.offboard(admin,self.scope,self.am),"offboarded")
+                def counts():
+                    return tuple(self.store.connection.execute("SELECT count(*) FROM "+table).fetchone()[0]
+                                 for table in ("logistics_tasks","logistics_task_history","lfc_audit_v1"))
+                before=counts()
+                self.assertEqual(submit(),(200,{"state":"in-progress"}))
+                self.assertEqual(submit(self.a)[0],403)
+                self.assertEqual(submit(self.b)[0],403)
+                self.assertEqual(submit(scope=self.other)[0],403)
+                self.assertEqual(submit(value={**payload,"title":"Different task"})[0],409)
+                self.assertEqual(submit(value={**payload,"task":new_id()})[0],409)
+                self.assertEqual(counts(),before)
+                self.assertEqual(self.dash.view(admin,self.scope)["tasks"],[
+                    {"id":task,"title":"Synthetic task","state":"in-progress","revision":1}])
+
+            def test_task_creation_lost_ack_after_event_closure(self):
+                admin=self.admins[0];task=new_id()
+                self.assertEqual(self.work.create_task(admin,self.scope,task,self.dept,self.am,"Synthetic task"),"assigned")
+                self.assertEqual(self.work.advance(self.a,self.scope,task,0,"in-progress"),"in-progress")
+                self.assertEqual(self.work.advance(self.a,self.scope,task,1,"completed"),"completed")
+                repo=StaffRepository(self.store)
+                self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                audit=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.work.create_task(admin,self.scope,task,self.dept,self.am,"Synthetic task"),"completed")
+                self.assertEqual(self.work.create_task(admin,self.scope,task,self.dept,self.am,"Different task"),"unavailable")
+                self.assertEqual(self.work.create_task(admin,self.scope,new_id(),self.dept,self.am,"New task"),"unavailable")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit)
+                self.assertEqual(self.store.connection.execute("SELECT state,revision FROM logistics_tasks WHERE id=?",(task,)).fetchone(),("completed",2))
+
             def test_atomic_last_equipment_race(self):
                 item=new_id()
                 self.assertEqual(self.inventory.create(self.admins[0],self.scope,item,self.dept,"Synthetic radio",1),"created")
@@ -134,6 +172,13 @@ def run(candidate):
                         self.assertEqual(request("item-create",self.admins[0],body),(200,{"state":"created"}))
                         self.assertEqual(request("dashboard",self.admins[0])[1]["inventory"][0]["available"],2)
                         self.assertEqual(request("dashboard",self.a)[1]["inventory"],[])
+                        task={"task":new_id(),"dept":self.dept,"assignee":self.am,"title":"Synthetic setup"}
+                        self.assertEqual(request("task-create",self.admins[0],task),(200,{"state":"assigned"}))
+                        self.assertEqual(request("task-advance",self.a,{"task":task["task"],"expected":0,"target":"in-progress"}),(200,{"state":"in-progress"}))
+                        self.assertEqual(self.auth.offboard(self.admins[0],self.scope,self.am),"offboarded")
+                        self.assertEqual(request("task-create",self.admins[0],task),(200,{"state":"in-progress"}))
+                        self.assertEqual(request("task-create",self.a,task)[0],403)
+                        self.assertEqual(request("task-create",self.admins[0],{**task,"task":new_id()})[0],409)
                     finally:server.shutdown();thread.join(3)
 
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LogisticsTests))

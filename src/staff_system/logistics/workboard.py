@@ -18,11 +18,14 @@ class Workboard:
         self.authority.require(p,scope,MANAGE,task,"shift")
         with self.store.transaction() as db:
             self.authority.require(p,scope,MANAGE,task,"shift")
-            if not active_edition(db,scope) or not department(db,scope,dept) or not member(db,scope,assignee):
-                return "unavailable"
             vals=(scope.org_id,scope.edition_id,dept,assignee,title)
             old=db.execute("SELECT org_id,edition_id,department_id,assignee_id,title,state FROM logistics_tasks WHERE id=?",(task,)).fetchone()
-            if old:return old[-1] if tuple(old[:-1])==vals else "conflict"
+            # Exact authorized retries observe the already committed task, not
+            # a new assignment. A later closure/offboarding cannot undo it.
+            if old and tuple(old[:-1])==vals:return old[-1]
+            if not active_edition(db,scope) or not department(db,scope,dept) or not member(db,scope,assignee):
+                return "unavailable"
+            if old:return "conflict"
             db.execute("INSERT INTO logistics_tasks VALUES(?,?,?,?,?,?,?,0)",(task,*vals,"assigned"))
             self.authority.audit(db,p,scope,MANAGE,task)
             return "assigned"
