@@ -60,7 +60,9 @@ class Personnel:
             self._require(principal,scope)
             members = db.execute("SELECT m.id,m.role,m.state,l.display_name,l.revision FROM staff_memberships m "
                                  "LEFT JOIN staff_personnel_labels l ON l.membership_id=m.id "
-                                 "WHERE m.org_id=? AND m.edition_id=? ORDER BY coalesce(l.display_name,m.role),m.id LIMIT ?",
+                                 "WHERE m.org_id=? AND m.edition_id=? "
+                                 "ORDER BY CASE m.state WHEN 'active' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,"
+                                 "coalesce(l.display_name,m.role),m.id LIMIT ?",
                                  (scope.org_id,scope.edition_id,LIMIT+1)).fetchall()
             departments = db.execute("SELECT id,name FROM departments WHERE org_id=? AND edition_id=? ORDER BY name,id LIMIT ?",
                                      (scope.org_id,scope.edition_id,LIMIT+1)).fetchall()

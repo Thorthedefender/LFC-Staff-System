@@ -63,6 +63,56 @@ class VolunteerReviewQueue(unittest.TestCase):
         self.assertEqual(self.store.connection.total_changes,before)
         return result
 
+    def add_personnel(self,n,state,name,scope=None):
+        scope=scope or self.scope
+        member,actor=ident(30000+n),new_id()
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO staff_identities VALUES(?,?,?,1)",(actor,"synthetic",actor))
+            db.execute("INSERT INTO staff_memberships VALUES(?,?,?,?,?,?)",
+                       (member,actor,scope.org_id,scope.edition_id,"volunteer",state))
+            db.execute("INSERT INTO staff_personnel_labels VALUES(?,?,?,?,1)",
+                       (member,scope.org_id,scope.edition_id,name))
+        return member
+
+    def test_active_personnel_survive_history_overflow(self):
+        for n in range(101):
+            self.add_personnel(n,"offboarded",f"A History {n:03}")
+        wanted=self.add_personnel(200,"active","Z Current volunteer")
+        result=self.read()
+        self.assertTrue(result["limited"])
+        self.assertIn(wanted,[r["membership_id"] for r in result["personnel"]])
+        self.assertEqual([r["state"] for r in result["personnel"][:4]],["active"]*4)
+
+    def test_pending_does_not_hide_active_and_history_is_retained(self):
+        old=self.add_personnel(1,"offboarded","A History")
+        pending=self.add_personnel(2,"pending","A Pending")
+        current=self.add_personnel(3,"active","Z Current")
+        result=self.read()
+        ids=[r["membership_id"] for r in result["personnel"]]
+        self.assertLess(ids.index(current),ids.index(pending))
+        self.assertLess(ids.index(pending),ids.index(old))
+        self.assertFalse(result["limited"])
+
+    def test_personnel_order_ties_and_other_event(self):
+        first=self.add_personnel(1,"active","Same name")
+        second=self.add_personnel(2,"active","Same name")
+        excluded=self.add_personnel(3,"active","A Other event",self.other)
+        ids=[r["membership_id"] for r in self.read()["personnel"]]
+        self.assertLess(ids.index(first),ids.index(second))
+        self.assertNotIn(excluded,ids)
+
+    def test_exact_personnel_limit_and_active_overflow(self):
+        for n in range(97):
+            self.add_personnel(n,"active",f"Current {n:03}")
+        result=self.read()
+        self.assertEqual(len(result["personnel"]),100)
+        self.assertFalse(result["limited"])
+        self.add_personnel(200,"active","ZZ Later")
+        result=self.read()
+        self.assertTrue(result["limited"])
+        self.assertEqual(len(result["personnel"]),100)
+        self.assertTrue(all(r["state"]=="active" for r in result["personnel"]))
+
     def test_self_requests_cannot_hide_independent_review(self):
         for n in range(1,102):
             self.request(n,member=0)
