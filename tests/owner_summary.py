@@ -38,6 +38,29 @@ def run(candidate):
         issuer=SyntheticAuthority(config,trust,clock=clock);token=issuer.issue(subject,"staff.owner-summary.read").access
         grant=Grant(actor,"service",org,event,"staff.owner-summary.read","allow",1100)
         authority=OwnerSummaryAuthority(config,"LFC-Staff-System",trust,issuer,ServiceDirectory(trust.issuer,subject,actor),(grant,),clock=clock)
+        # Create a real shift and two actual volunteer requests through the
+        # owning Staff authority. Offboarding one should remove only their
+        # actionable pending request, not erase the historical row.
+        from staff_system.identity import StaffAuthority,seed_test_operator
+        from staff_system.identity.directory import ADMIN_ACTIONS
+        from staff_system.operations import Shifts
+        from staff_system.operations.hr import Personnel
+        staff_trust=TrustPolicy("https://staff.synthetic.invalid","lfc-staff-api","staff",staff_acr="urn:lfc:test:mfa")
+        staff_issuer=SyntheticAuthority(config,staff_trust,clock=clock)
+        scope=EventScope(org,event);dept,shift=new_id(),new_id()
+        member_ids=[];staff_tokens=[]
+        with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+            StaffRepository(store).create_department(scope,dept,"Synthetic department")
+            for _ in range(3):
+                sub,a=new_id(),new_id()
+                member_ids.append(seed_test_operator(store,staff_trust,scope,sub,a,2000))
+                staff_tokens.append(staff_issuer.issue(sub," ".join(ADMIN_ACTIONS)).access)
+            own=StaffAuthority(store,staff_trust,staff_issuer,clock=clock)
+            shifts=Shifts(own)
+            assert shifts.create(staff_tokens[0],scope,shift,dept,"Synthetic shift",
+                    "2027-01-01T09:00:00.000Z","2027-01-01T11:00:00.000Z",2)=="created"
+            requests=[shifts.apply(t,scope,shift)["id"] for t in staff_tokens[1:]]
+            assert {x["request_id"] for x in Personnel(own).roster(staff_tokens[0],scope)["pending"]}==set(requests)
         provider=OwnerSummaryProvider(store_root,authority,profile="test")
         cert,key=root/"cert.pem",root/"key.pem"
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=staff-owner-summary","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20);key.chmod(0o600)
@@ -50,8 +73,26 @@ def run(candidate):
                     try:
                         with opener.open(urllib.request.Request(url,headers={"Authorization":"Bearer "+proof},method=method),timeout=3) as r:return r.status,json.load(r)
                     except urllib.error.HTTPError as error:return error.code,json.load(error)
-                code,row=call();assert code==200 and row["event_state"]=="published" and row["active_staff"]==1 and row["panel_pending"]==1 and row["vendor_approved"]==1,row
+                code,row=call();assert code==200 and row["event_state"]=="published" and row["active_staff"]==4 and row["panel_pending"]==1 and row["vendor_approved"]==1,row
                 assert row["provider_version"] == VERSION
+                assert row["volunteer_pending"]==2
+                with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+                    own=StaffAuthority(store,staff_trust,staff_issuer,clock=clock)
+                    assert own.offboard(staff_tokens[0],scope,member_ids[1])=="offboarded"
+                    visible=Personnel(own).roster(staff_tokens[0],scope)["pending"]
+                    assert [x["request_id"] for x in visible]==[requests[1]]
+                    assert store.connection.execute("SELECT count(*) FROM staff_volunteer_requests WHERE state='pending'").fetchone()[0]==2
+                code,row=call();assert code==200 and row["active_staff"]==3
+                assert row["volunteer_pending"]==1, "Offboarded volunteer history counted as actionable"
+                assert all(x not in json.dumps(row) for x in member_ids+requests)
+                with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+                    own=StaffAuthority(store,staff_trust,staff_issuer,clock=clock)
+                    hr=Personnel(own);selected=hr.roster(staff_tokens[0],scope)["pending"][0]
+                    assert hr.review(staff_tokens[0],scope,requests[1],selected["review"],True)=="approved"
+                    assert hr.roster(staff_tokens[0],scope)["pending"]==[]
+                    assert store.connection.execute("SELECT state FROM staff_volunteer_requests WHERE id=?",(requests[0],)).fetchone()[0]=="pending"
+                    assert store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0]==1
+                code,row=call();assert code==200 and row["volunteer_pending"]==0 and row["shift_assignments"]==1
                 assert "Private" not in json.dumps(row) and staff_actor not in json.dumps(row)
                 assert call(other)[0]==403 and call(proof="bad")[0]==403 and call(method="POST")[0]==405
                 wrong=issuer.issue(subject,"staff.event.reference").access;assert call(proof=wrong)[0]==403
@@ -59,7 +100,7 @@ def run(candidate):
             finally:server.shutdown();thread.join(3)
         with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
             records=[json.loads(r[0]) for r in store.connection.execute("SELECT payload FROM lfc_audit_v1")]
-            assert sum(r["action"]=="staff.owner-summary.read" for r in records)==1
+            assert sum(r["action"]=="staff.owner-summary.read" for r in records)==3
     print("Actual Staff aggregate TLS, exact service proof and grant, private fields excluded, scope/expiry/write denial and audit passed.")
 
 if __name__=="__main__":run(Path(sys.argv[1]).absolute())

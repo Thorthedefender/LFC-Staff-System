@@ -36,7 +36,12 @@ class OwnerSummaryProvider:
                         "active_staff":count("SELECT count(*) FROM staff_memberships WHERE org_id=? AND edition_id=? AND state='active'"),
                         "shift_count":count("SELECT count(*) FROM staff_shifts WHERE org_id=? AND edition_id=?"),
                         "shift_assignments":count("SELECT count(*) FROM staff_shift_assignments WHERE org_id=? AND edition_id=?"),
-                        "volunteer_pending":count("SELECT count(*) FROM staff_volunteer_requests WHERE org_id=? AND edition_id=? AND state='pending'"),
+                        # Match the owning review queue's active-membership
+                        # boundary. An offboarded person's request remains in
+                        # history but is not pending operational work.
+                        "volunteer_pending":count("SELECT count(*) FROM staff_volunteer_requests r "
+                            "JOIN staff_memberships m ON m.id=r.membership_id AND m.org_id=r.org_id AND m.edition_id=r.edition_id "
+                            "WHERE r.org_id=? AND r.edition_id=? AND r.state='pending' AND m.state='active'"),
                         "panel_pending":count("SELECT count(*) FROM panel_applications WHERE org_id=? AND edition_id=? AND state='pending'"),
                         "panel_approved":count("SELECT count(*) FROM panel_applications WHERE org_id=? AND edition_id=? AND state='approved'"),
                         "vendor_pending":count("SELECT count(*) FROM vendor_applications WHERE org_id=? AND edition_id=? AND state='pending'"),
