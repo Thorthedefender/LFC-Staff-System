@@ -61,6 +61,11 @@ class Programs:
             row=db.execute("SELECT applicant,state FROM panel_applications WHERE id=? AND org_id=? AND edition_id=?",(application,scope.org_id,scope.edition_id)).fetchone()
             if not row or row[0]==p.actor_id:return "denied"
             if row[1]!="pending":return row[1]
+            # A closed convention keeps existing decisions readable, but
+            # no new application decision can be committed after closure.
+            # Check the owning edition under the same lock as the review.
+            if not db.execute("SELECT 1 FROM editions WHERE org_id=? AND id=? AND state IN ('draft','published')",
+                              (scope.org_id,scope.edition_id)).fetchone():return "unavailable"
             state="approved" if approve else "rejected"
             db.execute("UPDATE panel_applications SET state=?,reviewer=? WHERE id=?",(state,p.actor_id,application))
             self.authority.audit(db,p,scope,ACTION,application);return state

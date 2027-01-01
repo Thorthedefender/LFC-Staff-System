@@ -202,6 +202,10 @@ def run(candidate):
                                 panel={"application":new_id(),"title":"Synthetic panel","description":"Fixture only","minutes":60}
                                 self.assertEqual(call("panel-apply",panel,token=volunteer),(200,{"state":"pending"}))
                                 self.assertEqual(call("panel-review",{"application":panel["application"],"approve":True}),(200,{"state":"approved"}))
+                                # Closing a convention must freeze outstanding program decisions.
+                                waiting=[dict(panel,application=new_id(),title="Waiting "+str(i)) for i in range(2)]
+                                for pending_panel in waiting:
+                                    self.assertEqual(call("panel-apply",pending_panel,token=volunteer),(200,{"state":"pending"}))
                                 vendor={"application":new_id(),"pool":vendor_pool["pool"],"name":"Synthetic booth","kind":"artist","booths":1}
                                 self.assertEqual(call("vendor-apply",vendor,token=volunteer),(200,{"state":"pending"}))
                                 self.assertEqual(call("vendor-review",{"application":vendor["application"],"approve":True}),(200,{"state":"approved"}))
@@ -212,7 +216,12 @@ def run(candidate):
                                 self.assertEqual(call("panel-apply",dict(panel,title="Changed"),token=volunteer)[0],403)
                                 self.assertEqual(call("panel-apply",dict(panel,application=new_id()),token=volunteer)[0],403)
                                 self.assertEqual(call("panel-apply",panel,token=volunteer,s=wrong)[0],403)
-                                self.assertEqual(store.connection.execute("SELECT count(*) FROM panel_applications").fetchone()[0],1)
+                                for pending_panel,approve in zip(waiting,(True,False)):
+                                    self.assertEqual(call("panel-review",{"application":pending_panel["application"],"approve":approve}),(200,{"state":"unavailable"}))
+                                    self.assertEqual(call("panel-apply",pending_panel,token=volunteer),(200,{"state":"pending"}))
+                                    self.assertEqual(store.connection.execute("SELECT state,reviewer FROM panel_applications WHERE id=?",(pending_panel["application"],)).fetchone(),("pending",None))
+                                self.assertEqual(call("panel-review",{"application":panel["application"],"approve":True}),(200,{"state":"approved"}))
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM panel_applications").fetchone()[0],3)
                                 self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
                                 self.assertEqual(call("vendor-apply",vendor,token=volunteer),(200,{"state":"approved"}))
                                 self.assertEqual(call("vendor-apply",dict(vendor,booths=2),token=volunteer),(200,{"state":"unavailable"}))
