@@ -9,7 +9,7 @@ from hashlib import sha256
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "0.1.0-dev.39"
+EXPECTED = "0.1.0-dev.40"
 
 class PackageIdentity(unittest.TestCase):
     def test_source_and_exact_provider_identity(self):
