@@ -42,9 +42,14 @@ class Programs:
         with self.store.transaction() as db:
             member=db.execute("SELECT id FROM staff_memberships WHERE actor_id=? AND org_id=? AND edition_id=? AND state='active'",
                               (p.actor_id,scope.org_id,scope.edition_id)).fetchone()
-            if not member or not db.execute("SELECT 1 FROM editions WHERE org_id=? AND id=? AND state IN ('draft','published')",(scope.org_id,scope.edition_id)).fetchone():return "denied"
+            if not member:return "denied"
+            # An active applicant can reconcile the exact prior submission,
+            # even if the convention now refuses new applications. No
+            # history, review or submission state is modified on this path.
             prior=db.execute("SELECT org_id,edition_id,applicant,title,summary,minutes,state FROM panel_applications WHERE id=?",(application,)).fetchone()
-            if prior:return prior[6] if tuple(prior[:6])==(scope.org_id,scope.edition_id,p.actor_id,title,description,minutes) else "conflict"
+            if prior and tuple(prior[:6])==(scope.org_id,scope.edition_id,p.actor_id,title,description,minutes):return prior[6]
+            if not db.execute("SELECT 1 FROM editions WHERE org_id=? AND id=? AND state IN ('draft','published')",(scope.org_id,scope.edition_id)).fetchone():return "denied"
+            if prior:return "conflict"
             db.execute("INSERT INTO panel_applications VALUES(?,?,?,?,?,?,?,?,NULL)",(application,scope.org_id,scope.edition_id,p.actor_id,title,description,minutes,"pending"))
             return "pending"
 

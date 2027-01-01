@@ -198,6 +198,18 @@ def run(candidate):
                                 self.assertEqual(legacy.invoke(native_token,None,org,event,"session-info",{})[0],403)
                                 self.assertEqual(call("finance")[0],503)
                                 self.assertEqual(call("room-create",{"room_id":room,"name":"Synthetic room","capacity":10,"extra":1})[0],400)
+                                # Exact application receipt via the real console after closure.
+                                panel={"application":new_id(),"title":"Synthetic panel","description":"Fixture only","minutes":60}
+                                self.assertEqual(call("panel-apply",panel,token=volunteer),(200,{"state":"pending"}))
+                                self.assertEqual(call("panel-review",{"application":panel["application"],"approve":True}),(200,{"state":"approved"}))
+                                self.assertEqual(repo.transition(scope,1,"closed"),"updated")
+                                audit_before=store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                                self.assertEqual(call("panel-apply",panel,token=volunteer),(200,{"state":"approved"}))
+                                self.assertEqual(call("panel-apply",dict(panel,title="Changed"),token=volunteer)[0],403)
+                                self.assertEqual(call("panel-apply",dict(panel,application=new_id()),token=volunteer)[0],403)
+                                self.assertEqual(call("panel-apply",panel,token=volunteer,s=wrong)[0],403)
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM panel_applications").fetchone()[0],1)
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
                                 context=BackupContext("LFC-Staff-System",new_id(),"2027-01-01T00:00:00.000Z",VERSION,schema_digest(store.connection))
                                 snapshot_key=SecretValue(os.urandom(32));snapshot=encrypt_snapshot(store,context,snapshot_key)
                                 target=root/"isolated-restore"

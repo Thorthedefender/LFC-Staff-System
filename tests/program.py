@@ -110,6 +110,31 @@ def run(candidate):
                 with self.assertRaises(DomainError):
                     self.program.schedule(self.tokens[0],self.other,item,first,self.room1,starts,ends)
 
+            def test_exact_panel_application_reconciliation_after_closure(self):
+                pending,approved,rejected=(new_id() for _ in range(3))
+                def submit(app,title="Synthetic panel",description="Synthetic description",minutes=60,token=None,scope=None):
+                    return self.program.apply(token or self.tokens[1],scope or self.scope,app,title,description,minutes)
+                for app in (pending,approved,rejected):self.assertEqual(submit(app),"pending")
+                self.assertEqual(self.program.review(self.tokens[0],self.scope,approved,True),"approved")
+                self.assertEqual(self.program.review(self.tokens[0],self.scope,rejected,False),"rejected")
+                self.assertEqual(submit(approved),"approved")
+                self.assertEqual(submit(approved,title="Changed"),"conflict")
+                self.assertEqual(StaffRepository(self.store).transition(self.scope,1,"closed"),"updated")
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                for app,state in ((pending,"pending"),(approved,"approved"),(rejected,"rejected")):
+                    self.assertEqual(submit(app),state)
+                for changed in ({"title":"Changed"},{"minutes":90},{"description":"Other"}):
+                    self.assertEqual(submit(approved,**changed),"denied")
+                self.assertEqual(submit(approved,token=self.tokens[2]),"denied")
+                self.assertEqual(submit(approved,scope=self.other),"denied")
+                self.assertEqual(submit(new_id()),"denied")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM panel_applications").fetchone()[0],3)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                actor=self.auth.authenticate(self.tokens[1]).actor_id
+                member=self.store.connection.execute("SELECT id FROM staff_memberships WHERE actor_id=? AND edition_id=?",(actor,self.scope.edition_id)).fetchone()[0]
+                self.assertEqual(self.auth.offboard(self.tokens[0],self.scope,member),"offboarded")
+                with self.assertRaises(DomainError):submit(approved)
+
             def test_pending_and_scope_denial(self):
                 app=new_id();self.program.apply(self.tokens[1],self.scope,app,"Pending","Synthetic",60)
                 self.assertEqual(self.schedule(app,self.room1,"12","13")[1],"unavailable")
