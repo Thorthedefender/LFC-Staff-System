@@ -59,10 +59,13 @@ class Workboard:
         self.authority.require(p,scope,MANAGE,announcement,"shift")
         with self.store.transaction() as db:
             self.authority.require(p,scope,MANAGE,announcement,"shift")
-            if not active_edition(db,scope):return "unavailable"
             vals=(scope.org_id,scope.edition_id,title,body,p.actor_id)
             old=db.execute("SELECT org_id,edition_id,title,body,author,state FROM logistics_announcements WHERE id=?",(announcement,)).fetchone()
-            if old:return old[-1] if tuple(old[:-1])==vals else "conflict"
+            # Acknowledge only the exact authorized publication, even after
+            # event closure or withdrawal. Never publish it a second time.
+            if old and tuple(old[:-1])==vals:return old[-1]
+            if not active_edition(db,scope):return "unavailable"
+            if old:return "conflict"
             db.execute("INSERT INTO logistics_announcements VALUES(?,?,?,?,?,?,?,?)",(announcement,*vals,"published",self.authority.now()))
             self.authority.audit(db,p,scope,MANAGE,announcement)
             return "published"

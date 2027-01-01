@@ -146,6 +146,43 @@ def run(candidate):
                 self.assertEqual(self.auth.offboard(admin,self.scope,self.am),"offboarded")
                 with self.assertRaises(DomainError):self.dash.view(self.a,self.scope)
 
+            def test_notice_lost_ack_after_closure_and_withdrawal(self):
+                admin=self.admins[0];notice=new_id()
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                payload={"announcement":notice,"title":"Synthetic internal notice","body":"Internal fixture"}
+                def submit(token=admin,scope=self.scope,value=payload):
+                    return provider.invoke(token,scope.org_id,scope.edition_id,"announcement-publish",value)
+                def counts():
+                    return tuple(self.store.connection.execute("SELECT count(*) FROM "+table).fetchone()[0]
+                                 for table in ("logistics_announcements","lfc_audit_v1"))
+                baseline=counts()
+                barrier=Barrier(2)
+                def attempt(_):
+                    barrier.wait(timeout=4)
+                    return submit()
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    self.assertEqual(list(pool.map(attempt,(0,1))),[(200,{"state":"published"})]*2)
+                self.assertEqual(counts(),(baseline[0]+1,baseline[1]+1))
+                # A different author cannot acknowledge the same publication.
+                self.assertEqual(submit(self.admins[1]),(409,{"code":"conflict"}))
+                repo=StaffRepository(self.store)
+                self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                before=counts()
+                self.assertEqual(submit(),(200,{"state":"published"}))
+                self.assertEqual(submit(self.admins[1]),(409,{"code":"unavailable"}))
+                self.assertEqual(submit(self.a)[0],403)
+                self.assertEqual(submit(scope=self.other)[0],403)
+                for value in ({**payload,"title":"Changed"},{**payload,"body":"Changed"},{**payload,"announcement":new_id()}):
+                    self.assertEqual(submit(value=value),(409,{"code":"unavailable"}))
+                self.assertEqual(counts(),before)
+                self.assertEqual(len(self.dash.view(admin,self.scope)["announcements"]),1)
+                self.assertEqual(provider.invoke(admin,self.scope.org_id,self.scope.edition_id,
+                                                 "announcement-retract",{"announcement":notice}),(200,{"state":"retracted"}))
+                self.assertEqual(submit(),(200,{"state":"retracted"}))
+                self.assertEqual(self.dash.view(admin,self.scope)["announcements"],[])
+                self.assertEqual(counts(),(before[0],before[1]+1))
+
             def test_task_creation_lost_ack_after_offboarding(self):
                 admin=self.admins[0];task=new_id()
                 provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
@@ -231,10 +268,15 @@ def run(candidate):
                         self.assertEqual(request("task-create",self.admins[0],task),(200,{"state":"in-progress"}))
                         self.assertEqual(request("task-create",self.a,task)[0],403)
                         self.assertEqual(request("task-create",self.admins[0],{**task,"task":new_id()})[0],409)
+                        notice={"announcement":new_id(),"title":"Synthetic notice","body":"Internal fixture"}
+                        self.assertEqual(request("announcement-publish",self.admins[0],notice),(200,{"state":"published"}))
                         repo=StaffRepository(self.store)
                         self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
                         self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
                         audit=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                        self.assertEqual(request("announcement-publish",self.admins[0],notice),(200,{"state":"published"}))
+                        self.assertEqual(request("announcement-publish",self.admins[0],{**notice,"body":"Changed"})[0],409)
+                        self.assertEqual(request("announcement-publish",self.b,notice)[0],403)
                         self.assertEqual(request("item-create",self.admins[0],body),(200,{"state":"created"}))
                         self.assertEqual(request("item-create",self.admins[0],{**body,"amount":3})[0],409)
                         self.assertEqual(request("item-create",self.admins[0],{**body,"item":new_id()})[0],409)
