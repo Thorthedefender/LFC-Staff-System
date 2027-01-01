@@ -35,7 +35,13 @@ class OwnerSummaryProvider:
                     result={"provider":"LFC-Staff-System","provider_version":VERSION,"contract_version":"1.0.0","org_id":org,"event_id":event,"as_of":stamp,"event_state":row[0],"event_revision":row[1],
                         "active_staff":count("SELECT count(*) FROM staff_memberships WHERE org_id=? AND edition_id=? AND state='active'"),
                         "shift_count":count("SELECT count(*) FROM staff_shifts WHERE org_id=? AND edition_id=?"),
-                        "shift_assignments":count("SELECT count(*) FROM staff_shift_assignments WHERE org_id=? AND edition_id=?"),
+                        # Match the owning attendance roster's active-member
+                        # boundary. Historical offboarded assignments remain
+                        # stored but cannot fill current staffing coverage.
+                        "shift_assignments":count("SELECT count(*) FROM staff_shift_assignments a "
+                            "JOIN staff_memberships m ON m.id=a.membership_id AND m.org_id=a.org_id AND m.edition_id=a.edition_id "
+                            "JOIN staff_identities i ON i.actor_id=m.actor_id "
+                            "WHERE a.org_id=? AND a.edition_id=? AND m.state='active' AND i.active=1"),
                         # Match the owning review queue's active-membership
                         # boundary. An offboarded person's request remains in
                         # history but is not pending operational work.

@@ -93,6 +93,25 @@ def run(candidate):
                     assert store.connection.execute("SELECT state FROM staff_volunteer_requests WHERE id=?",(requests[0],)).fetchone()[0]=="pending"
                     assert store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0]==1
                 code,row=call();assert code==200 and row["volunteer_pending"]==0 and row["shift_assignments"]==1
+                # The aggregate is an operational assignment count, not a
+                # count of the retained historical assignment rows. Prove it
+                # agrees with owning attendance after offboarding and replacement.
+                from staff_system.operations.attendance import Attendance
+                with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+                    own=StaffAuthority(store,staff_trust,staff_issuer,clock=clock)
+                    assert len(Attendance(own).roster(staff_tokens[0],scope,shift)["personnel"])==1
+                    assert own.offboard(staff_tokens[0],scope,member_ids[2])=="offboarded"
+                    assert Attendance(own).roster(staff_tokens[0],scope,shift)["personnel"]==[]
+                    assert store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0]==1
+                code,row=call();assert code==200 and row["active_staff"]==2
+                assert row["shift_assignments"]==0, "Historical offboarded assignment counted as coverage"
+                with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
+                    own=StaffAuthority(store,staff_trust,staff_issuer,clock=clock)
+                    assert Shifts(own).assign(staff_tokens[0],scope,shift,member_ids[0])=="assigned"
+                    people=Attendance(own).roster(staff_tokens[0],scope,shift)["personnel"]
+                    assert [x["membership_id"] for x in people]==[member_ids[0]]
+                    assert store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0]==2
+                code,row=call();assert code==200 and row["shift_assignments"]==1
                 assert "Private" not in json.dumps(row) and staff_actor not in json.dumps(row)
                 assert call(other)[0]==403 and call(proof="bad")[0]==403 and call(method="POST")[0]==405
                 wrong=issuer.issue(subject,"staff.event.reference").access;assert call(proof=wrong)[0]==403
@@ -100,7 +119,7 @@ def run(candidate):
             finally:server.shutdown();thread.join(3)
         with LocalStore(StoreConfig(store_root,"LFC-Staff-System","test")) as store:
             records=[json.loads(r[0]) for r in store.connection.execute("SELECT payload FROM lfc_audit_v1")]
-            assert sum(r["action"]=="staff.owner-summary.read" for r in records)==3
+            assert sum(r["action"]=="staff.owner-summary.read" for r in records)==5
     print("Actual Staff aggregate TLS, exact service proof and grant, private fields excluded, scope/expiry/write denial and audit passed.")
 
 if __name__=="__main__":run(Path(sys.argv[1]).absolute())
