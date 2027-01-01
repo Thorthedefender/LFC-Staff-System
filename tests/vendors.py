@@ -94,6 +94,33 @@ def run(candidate):
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM vendor_pools WHERE id=?",(pool_id,)).fetchone()[0],1)
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before+1)
 
+            def test_exact_vendor_application_reconciliation_after_closure(self):
+                pending,approved,rejected=(new_id() for _ in range(3))
+                def submit(app,pool=None,name="Synthetic booth",kind="artist",booths=1,token=None,scope=None):
+                    return self.vendors.apply(token or self.tokens[1],scope or self.scope,app,pool or self.pool,name,kind,booths)
+                for app in (pending,approved,rejected):self.assertEqual(submit(app),"pending")
+                self.assertEqual(self.vendors.review(self.tokens[0],self.scope,approved,True),"approved")
+                self.assertEqual(self.vendors.review(self.tokens[0],self.scope,rejected,False),"rejected")
+                self.assertEqual(submit(approved),"approved")
+                self.assertEqual(submit(approved,name="Changed"),"conflict")
+                self.assertEqual(StaffRepository(self.store).transition(self.scope,1,"closed"),"updated")
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                allocations=self.store.connection.execute("SELECT * FROM vendor_allocations").fetchall()
+                for app,state in ((pending,"pending"),(approved,"approved"),(rejected,"rejected")):
+                    self.assertEqual(submit(app),state)
+                for changed in ({"name":"Changed"},{"kind":"dealer"},{"booths":2},{"pool":new_id()}):
+                    self.assertEqual(submit(approved,**changed),"unavailable")
+                self.assertEqual(submit(approved,token=self.tokens[2]),"unavailable")
+                self.assertEqual(submit(approved,scope=self.other),"denied")
+                self.assertEqual(submit(new_id()),"unavailable")
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM vendor_applications").fetchone()[0],3)
+                self.assertEqual(self.store.connection.execute("SELECT * FROM vendor_allocations").fetchall(),allocations)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                actor=self.auth.authenticate(self.tokens[1]).actor_id
+                member=self.store.connection.execute("SELECT id FROM staff_memberships WHERE actor_id=? AND edition_id=?",(actor,self.scope.edition_id)).fetchone()[0]
+                self.assertEqual(self.auth.offboard(self.tokens[0],self.scope,member),"offboarded")
+                with self.assertRaises(DomainError):submit(approved)
+
             def test_paid_publication_requires_settlement_and_scope(self):
                 paid=new_id();self.vendors.pool(self.tokens[0],self.scope,paid,"Paid booth",1,1000)
                 app=new_id();self.vendors.apply(self.tokens[1],self.scope,app,paid,"Paid fixture","dealer",1)

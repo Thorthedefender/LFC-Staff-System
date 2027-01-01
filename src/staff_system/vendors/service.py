@@ -36,10 +36,14 @@ class Vendors:
         # Approved scoped Staff subject/test applicant. Public intake and business policy remain separate.
         with self.store.transaction() as db:
             if not db.execute("SELECT 1 FROM staff_memberships WHERE actor_id=? AND org_id=? AND edition_id=? AND state='active'",(p.actor_id,scope.org_id,scope.edition_id)).fetchone():return "denied"
-            if not db.execute("SELECT 1 FROM vendor_pools p JOIN editions e ON e.id=p.edition_id AND e.org_id=p.org_id WHERE p.id=? AND p.org_id=? AND p.edition_id=? AND e.state IN ('draft','published')",(pool,scope.org_id,scope.edition_id)).fetchone():return "unavailable"
+            # Reconcile the exact active applicant's previously committed
+            # request without allocating booths, changing fees or reopening
+            # a closed convention. New submissions retain the original gate.
             old=db.execute("SELECT org_id,edition_id,pool_id,applicant,name,kind,booths,state FROM vendor_applications WHERE id=?",(application,)).fetchone()
             values=(scope.org_id,scope.edition_id,pool,p.actor_id,name,kind,booths)
-            if old:return old[7] if tuple(old[:7])==values else "conflict"
+            if old and tuple(old[:7])==values:return old[7]
+            if not db.execute("SELECT 1 FROM vendor_pools p JOIN editions e ON e.id=p.edition_id AND e.org_id=p.org_id WHERE p.id=? AND p.org_id=? AND p.edition_id=? AND e.state IN ('draft','published')",(pool,scope.org_id,scope.edition_id)).fetchone():return "unavailable"
+            if old:return "conflict"
             db.execute("INSERT INTO vendor_applications VALUES(?,?,?,?,?,?,?,?,?,NULL)",(application,*values,"pending"))
             return "pending"
 

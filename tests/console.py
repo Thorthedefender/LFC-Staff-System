@@ -202,6 +202,10 @@ def run(candidate):
                                 panel={"application":new_id(),"title":"Synthetic panel","description":"Fixture only","minutes":60}
                                 self.assertEqual(call("panel-apply",panel,token=volunteer),(200,{"state":"pending"}))
                                 self.assertEqual(call("panel-review",{"application":panel["application"],"approve":True}),(200,{"state":"approved"}))
+                                vendor={"application":new_id(),"pool":vendor_pool["pool"],"name":"Synthetic booth","kind":"artist","booths":1}
+                                self.assertEqual(call("vendor-apply",vendor,token=volunteer),(200,{"state":"pending"}))
+                                self.assertEqual(call("vendor-review",{"application":vendor["application"],"approve":True}),(200,{"state":"approved"}))
+                                allocations=store.connection.execute("SELECT * FROM vendor_allocations").fetchall()
                                 self.assertEqual(repo.transition(scope,1,"closed"),"updated")
                                 audit_before=store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
                                 self.assertEqual(call("panel-apply",panel,token=volunteer),(200,{"state":"approved"}))
@@ -209,6 +213,13 @@ def run(candidate):
                                 self.assertEqual(call("panel-apply",dict(panel,application=new_id()),token=volunteer)[0],403)
                                 self.assertEqual(call("panel-apply",panel,token=volunteer,s=wrong)[0],403)
                                 self.assertEqual(store.connection.execute("SELECT count(*) FROM panel_applications").fetchone()[0],1)
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
+                                self.assertEqual(call("vendor-apply",vendor,token=volunteer),(200,{"state":"approved"}))
+                                self.assertEqual(call("vendor-apply",dict(vendor,booths=2),token=volunteer),(200,{"state":"unavailable"}))
+                                self.assertEqual(call("vendor-apply",dict(vendor,application=new_id()),token=volunteer),(200,{"state":"unavailable"}))
+                                self.assertEqual(call("vendor-apply",vendor,token=volunteer,s=wrong)[0],403)
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM vendor_applications").fetchone()[0],1)
+                                self.assertEqual(store.connection.execute("SELECT * FROM vendor_allocations").fetchall(),allocations)
                                 self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
                                 context=BackupContext("LFC-Staff-System",new_id(),"2027-01-01T00:00:00.000Z",VERSION,schema_digest(store.connection))
                                 snapshot_key=SecretValue(os.urandom(32));snapshot=encrypt_snapshot(store,context,snapshot_key)
