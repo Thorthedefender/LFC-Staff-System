@@ -77,6 +77,45 @@ def run(candidate):
                 self.assertEqual(self.inventory.checkout(admin,self.scope,second,item,self.bm,1),"checked-out")
                 self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],1)
 
+            def test_inventory_priority_and_response_bound(self):
+                admin=self.admins[0]
+                ident=lambda n:f"00000000-0000-4000-8000-{n:012x}"
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                def exact():
+                    status,view=provider.invoke(admin,self.scope.org_id,self.scope.edition_id)
+                    self.assertEqual(status,200)
+                    return view
+                # A fully available inventory history must not hide radios
+                # currently exhausted or partially lent out.
+                for n in range(1,98):
+                    self.assertEqual(self.inventory.create(admin,self.scope,ident(n),self.dept,"Fixture stock",2),"created")
+                for n in (200,201,202):
+                    self.assertEqual(self.inventory.create(admin,self.scope,ident(n),self.dept,"Fixture radios",2),"created")
+                loans={n:new_id() for n in (200,201,202)}
+                for n,quantity in ((200,1),(201,2),(202,2)):
+                    self.assertEqual(self.inventory.checkout(admin,self.scope,loans[n],ident(n),self.am,quantity),"checked-out")
+                view=exact()
+                self.assertFalse(view["truncated"])
+                self.assertEqual(len(view["inventory"]),100)
+                self.assertEqual([(r["id"],r["available"]) for r in view["inventory"][:3]],
+                                 [(ident(201),0),(ident(202),0),(ident(200),1)])
+                for n in (98,99,100):
+                    self.assertEqual(self.inventory.create(admin,self.scope,ident(n),self.dept,"Fixture stock",2),"created")
+                view=exact()
+                self.assertTrue(view["truncated"])
+                self.assertEqual(len(view["inventory"]),100)
+                self.assertEqual([(r["id"],r["available"]) for r in view["inventory"][:3]],
+                                 [(ident(201),0),(ident(202),0),(ident(200),1)])
+                self.assertEqual([r["id"] for r in view["inventory"][3:]],[ident(n) for n in range(1,98)])
+                self.assertEqual(self.inventory.return_loan(admin,self.scope,loans[201]),"returned")
+                current=exact()
+                self.assertEqual([r["id"] for r in current["inventory"][:2]],[ident(202),ident(200)])
+                self.assertNotIn(ident(201),[r["id"] for r in current["inventory"]])
+                limited=provider.invoke(self.a,self.scope.org_id,self.scope.edition_id)
+                self.assertEqual(limited[0],200)
+                self.assertEqual(limited[1]["inventory"],[])
+                self.assertFalse(limited[1]["truncated"])
+
             def test_equipment_item_and_loan_ack_after_event_closure(self):
                 admin=self.admins[0];item,loan=new_id(),new_id()
                 provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)

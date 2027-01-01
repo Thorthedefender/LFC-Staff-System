@@ -19,9 +19,11 @@ class Dashboard:
                              params).fetchall()
             notices=db.execute("SELECT id,title,body FROM logistics_announcements WHERE org_id=? AND edition_id=? AND state='published' "
                                "ORDER BY occurred_at DESC,id LIMIT 101",values).fetchall()
-            items=db.execute("SELECT i.id,i.name,i.total,i.total-coalesce(sum(CASE WHEN l.state='checked-out' THEN l.quantity ELSE 0 END),0) "
+            # Exhausted and partially lent stock is actionable during an event.
+            # Rank these before fully available items, before applying the bound.
+            items=db.execute("SELECT i.id,i.name,i.total,i.total-coalesce(sum(CASE WHEN l.state='checked-out' THEN l.quantity ELSE 0 END),0) AS available "
                              "FROM logistics_items i LEFT JOIN logistics_loans l ON l.item_id=i.id WHERE i.org_id=? AND i.edition_id=? "
-                             "GROUP BY i.id ORDER BY i.id LIMIT 101",values).fetchall() if stock else []
+                             "GROUP BY i.id ORDER BY CASE WHEN available=0 THEN 0 WHEN available<i.total THEN 1 ELSE 2 END,i.id LIMIT 101",values).fetchall() if stock else []
             return {"event_id":scope.edition_id,
                     "tasks":[dict(zip(("id","title","state","revision"),r)) for r in tasks[:100]],
                     "announcements":[dict(zip(("id","title","body"),r)) for r in notices[:100]],
