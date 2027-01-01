@@ -109,6 +109,56 @@ def run(candidate):
                 self.assertEqual(counts(),(before[0],before[1],before[2]+1))
                 self.assertEqual(self.dash.view(admin,self.scope)["inventory"][0]["available"],2)
 
+            def test_two_edition_equipment_collision_is_unavailable(self):
+                # Both operators are authorized, but only in their own edition.
+                # A colliding client-generated ID must not expose another
+                # convention's inventory or acknowledge its checkout.
+                subject,actor,dept,item,other_item,loan,other_loan=[new_id() for _ in range(7)]
+                repo=StaffRepository(self.store)
+                repo.create_department(self.other,dept,"Other department")
+                seed_test_operator(self.store,self.trust,self.other,subject,actor,2000)
+                other_admin=self.issuer.issue(subject," ".join(ADMIN_ACTIONS)).access
+                other_member=self.store.connection.execute(
+                    "SELECT id FROM staff_memberships WHERE actor_id=? AND edition_id=?",
+                    (actor,self.other.edition_id)).fetchone()[0]
+                provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
+                def call(scope,token,command,payload):
+                    return provider.invoke(token,scope.org_id,scope.edition_id,command,payload)
+                a=self.admins[0]
+                first={"item":item,"dept":self.dept,"name":"First radios","amount":2}
+                second={"item":other_item,"dept":dept,"name":"Other radios","amount":3}
+                self.assertEqual(call(self.scope,a,"item-create",first),(200,{"state":"created"}))
+                self.assertEqual(call(self.other,other_admin,"item-create",second),(200,{"state":"created"}))
+                one={"loan":loan,"item":item,"membership":self.am,"amount":1}
+                two={"loan":other_loan,"item":other_item,"membership":other_member,"amount":2}
+                self.assertEqual(call(self.scope,a,"equipment-checkout",one),(200,{"state":"checked-out"}))
+                self.assertEqual(call(self.other,other_admin,"equipment-checkout",two),(200,{"state":"checked-out"}))
+                def counts():
+                    return tuple(self.store.connection.execute("SELECT count(*) FROM "+table).fetchone()[0]
+                                 for table in ("logistics_items","logistics_loans","lfc_audit_v1"))
+                before=counts()
+                for command,payload in (
+                    ("item-create",{**second,"item":item}),
+                    ("equipment-checkout",{**two,"loan":loan}),
+                    ("equipment-return",{"loan":loan}),
+                ):
+                    with self.subTest(command=command):
+                        self.assertEqual(call(self.other,other_admin,command,payload),(409,{"code":"unavailable"}))
+                self.assertEqual(call(self.scope,a,"item-create",{**first,"amount":4}),(409,{"code":"conflict"}))
+                self.assertEqual(call(self.scope,a,"equipment-checkout",{**one,"amount":2}),(409,{"code":"conflict"}))
+                self.assertEqual(call(self.other,other_admin,"equipment-checkout",two),(200,{"state":"checked-out"}))
+                self.assertEqual(counts(),before)
+                self.assertEqual(self.dash.view(a,self.scope)["inventory"],[
+                    {"id":item,"name":"First radios","total":2,"available":1}])
+                self.assertEqual(self.dash.view(other_admin,self.other)["inventory"],[
+                    {"id":other_item,"name":"Other radios","total":3,"available":1}])
+                # Returning one edition's loan cannot modify the other.
+                self.assertEqual(call(self.other,other_admin,"equipment-return",{"loan":other_loan}),(200,{"state":"returned"}))
+                self.assertEqual(self.dash.view(a,self.scope)["inventory"][0]["available"],1)
+                self.assertEqual(self.dash.view(other_admin,self.other)["inventory"][0]["available"],3)
+                self.assertEqual(counts(),(before[0],before[1],before[2]+1))
+                self.assertEqual(self.store.connection.execute("PRAGMA foreign_key_check").fetchall(),[])
+
             def test_concurrent_exact_inventory_item_and_loan(self):
                 admin=self.admins[0];item,loan=new_id(),new_id()
                 provider=LogisticsProvider(self.root,self.trust,self.issuer,profile="test",clock=lambda:1000)
@@ -283,10 +333,10 @@ def run(candidate):
                     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
                     url=f"https://127.0.0.1:{server.server_port}/staff/v1/orgs/{self.scope.org_id}/events/{self.scope.edition_id}/logistics/"
                     context=ssl.create_default_context(cafile=str(cert))
-                    def request(route,token=None,payload=None):
+                    def request(route,token=None,payload=None,scope=self.scope):
                         headers={} if token is None else {"Authorization":"Bearer "+token}
                         if payload is not None:headers["Content-Type"]="application/json"
-                        req=urllib.request.Request(url+route,data=None if payload is None else json.dumps(payload).encode(),headers=headers)
+                        req=urllib.request.Request(url.replace(self.scope.edition_id,scope.edition_id)+route,data=None if payload is None else json.dumps(payload).encode(),headers=headers)
                         try:
                             with urllib.request.urlopen(req,context=context,timeout=3) as response:return response.status,json.load(response)
                         except urllib.error.HTTPError as exc:return exc.code,json.load(exc)
@@ -298,6 +348,22 @@ def run(candidate):
                         self.assertEqual(request("item-create",self.admins[0],body),(200,{"state":"created"}))
                         self.assertEqual(request("dashboard",self.admins[0])[1]["inventory"][0]["available"],2)
                         self.assertEqual(request("dashboard",self.a)[1]["inventory"],[])
+                        # Two independently authorized editions sharing the same store.
+                        other_subject,other_actor,other_dept,other_item,loan=[new_id() for _ in range(5)]
+                        StaffRepository(self.store).create_department(self.other,other_dept,"Other department")
+                        seed_test_operator(self.store,self.trust,self.other,other_subject,other_actor,2000)
+                        other_admin=self.issuer.issue(other_subject," ".join(ADMIN_ACTIONS)).access
+                        other_member=self.store.connection.execute("SELECT id FROM staff_memberships WHERE actor_id=? AND edition_id=?",(other_actor,self.other.edition_id)).fetchone()[0]
+                        other_body={"item":other_item,"dept":other_dept,"name":"Other printer","amount":1}
+                        self.assertEqual(request("item-create",other_admin,other_body,self.other),(200,{"state":"created"}))
+                        self.assertEqual(request("equipment-checkout",self.admins[0],
+                            {"loan":loan,"item":item,"membership":self.am,"amount":1}),(200,{"state":"checked-out"}))
+                        self.assertEqual(request("item-create",other_admin,{**other_body,"item":item},self.other),(409,{"code":"unavailable"}))
+                        self.assertEqual(request("equipment-checkout",other_admin,
+                            {"loan":loan,"item":other_item,"membership":other_member,"amount":1},self.other),(409,{"code":"unavailable"}))
+                        self.assertEqual(request("equipment-return",other_admin,{"loan":loan},self.other),(409,{"code":"unavailable"}))
+                        self.assertEqual(request("dashboard",other_admin,scope=self.other)[1]["inventory"][0]["available"],1)
+                        self.assertEqual(request("equipment-return",self.admins[0],{"loan":loan}),(200,{"state":"returned"}))
                         task={"task":new_id(),"dept":self.dept,"assignee":self.am,"title":"Synthetic setup"}
                         self.assertEqual(request("task-create",self.admins[0],task),(200,{"state":"assigned"}))
                         self.assertEqual(request("task-advance",self.a,{"task":task["task"],"expected":0,"target":"in-progress"}),(200,{"state":"in-progress"}))

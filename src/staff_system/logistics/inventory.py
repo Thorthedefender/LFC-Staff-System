@@ -19,6 +19,8 @@ class Inventory:
             self.authority.require(p,scope,ACTION,item,"inventory")
             old=db.execute("SELECT org_id,edition_id,department_id,name,total FROM logistics_items WHERE id=?",(item,)).fetchone()
             values=(scope.org_id,scope.edition_id,dept,name,amount)
+            # A global ID collision must not disclose another edition's stock.
+            if old and tuple(old[:2])!=values[:2]:return "unavailable"
             # An exact committed retry acknowledges the same stock record.
             # Event closure still prohibits new inventory or changed facts.
             if old and tuple(old)==values:return "created"
@@ -37,7 +39,9 @@ class Inventory:
             self.authority.require(p,scope,ACTION,item,"inventory")
             values=(scope.org_id,scope.edition_id,item,membership,amount)
             old=db.execute("SELECT org_id,edition_id,item_id,membership_id,quantity,state FROM logistics_loans WHERE id=?",(loan,)).fetchone()
-            if old:return old[-1] if tuple(old[:-1])==values else "conflict"
+            if old:
+                if tuple(old[:2])!=values[:2]:return "unavailable"
+                return old[-1] if tuple(old[:-1])==values else "conflict"
             if not active_edition(db,scope) or not member(db,scope,membership):return "unavailable"
             row=db.execute("SELECT total FROM logistics_items WHERE id=? AND org_id=? AND edition_id=?",(item,scope.org_id,scope.edition_id)).fetchone()
             if not row:return "unavailable"
