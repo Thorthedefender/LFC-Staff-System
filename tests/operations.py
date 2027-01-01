@@ -118,6 +118,33 @@ def run(candidate):
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shifts").fetchone()[0],1)
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
 
+            def test_direct_assignment_ack_after_close_without_pending_approval(self):
+                from staff_system.console import ConsoleProvider
+                shift=self.create(capacity=2)
+                request=self.shifts.apply(self.volunteer,self.scope,shift)["id"]
+                provider=ConsoleProvider(Path(self.temp.name),self.trust,self.issuer,profile="test",clock=lambda:self.now)
+                def submit(member,token=self.manager,scope=self.scope):
+                    return provider.invoke(token,None,scope.org_id,scope.edition_id,
+                                           "shift-assign",{"shift":shift,"member":member})
+                self.assertEqual(submit(self.volunteer_member),(200,{"state":"assigned"}))
+                self.assertEqual(submit(self.volunteer_member),(200,{"state":"already-assigned"}))
+                repo=StaffRepository(self.store)
+                self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(submit(self.volunteer_member),(200,{"state":"already-assigned"}))
+                self.assertEqual(submit(self.members[1]),(200,{"state":"edition-closed"}))
+                self.assertEqual(submit(self.volunteer_member,self.volunteer)[0],403)
+                self.assertEqual(submit(self.volunteer_member,scope=self.other)[0],403)
+                # Observing an existing assignment must not approve a pending
+                # volunteer application or relax the active-edition guard.
+                self.assertEqual(self.shifts.review(self.manager,self.scope,request,True),"edition-closed")
+                self.assertEqual(self.store.connection.execute("SELECT state FROM staff_volunteer_requests WHERE id=?",(request,)).fetchone(),("pending",))
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],1)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
+                self.assertEqual(self.auth.offboard(self.manager,self.scope,self.volunteer_member),"offboarded")
+                self.assertEqual(submit(self.volunteer_member),(200,{"state":"not-found"}))
+
             def test_hr_named_roster_exact_review_and_actor_binding(self):
                 hr=Personnel(self.auth)
                 self.assertEqual(hr.set_label(self.manager,self.scope,self.volunteer_member,0,"Synthetic Riley"),"updated")

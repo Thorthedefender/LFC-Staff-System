@@ -64,14 +64,21 @@ class Shifts:
                 result.append(dict(zip(("id","department_id","name","starts_at","ends_at","capacity"),row,strict=True)))
         return result
 
-    def _assign(self, db, scope, shift, member):
+    def _assign(self, db, scope, shift, member, *, acknowledge_existing=False):
         row = self._shift(db, scope, shift)
         actor = self._member(db, scope, member)
         if not row or actor is None:
             return "not-found"
+        existing=db.execute("SELECT 1 FROM staff_shift_assignments WHERE shift_id=? AND membership_id=? AND org_id=? AND edition_id=?",
+                            (shift,member,scope.org_id,scope.edition_id)).fetchone()
+        # Only a direct authorized assignment retry may observe an existing
+        # active member's assignment after closure. Volunteer approval must
+        # still pass the edition guard because it changes a separate record.
+        if acknowledge_existing and existing:
+            return "already-assigned"
         if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state IN ('draft','published')", (scope.edition_id,scope.org_id)).fetchone():
             return "edition-closed"
-        if db.execute("SELECT 1 FROM staff_shift_assignments WHERE shift_id=? AND membership_id=?", (shift,member)).fetchone():
+        if existing:
             return "already-assigned"
         count = db.execute("SELECT count(*) FROM staff_shift_assignments a JOIN staff_memberships m ON m.id=a.membership_id WHERE a.shift_id=? AND m.state='active'", (shift,)).fetchone()[0]
         if count >= row[5]:
@@ -89,7 +96,7 @@ class Shifts:
         self.authority.require(principal, scope, MANAGE, shift, "shift")
         with self.store.transaction() as db:
             self.authority.require(principal, scope, MANAGE, shift, "shift")
-            result = self._assign(db, scope, shift, member)
+            result = self._assign(db, scope, shift, member, acknowledge_existing=True)
             if result == "assigned":
                 self.authority.audit(db, principal, scope, MANAGE, shift)
             return result
