@@ -51,10 +51,14 @@ class Vendors:
         if type(approve) is not bool:raise DomainError("INVALID_APPROVAL")
         p=self.authority.authenticate(token);self.authority.require(p,scope,ACTION,application,"vendor")
         with self.store.transaction() as db:
+            self.authority.require(p,scope,ACTION,application,"vendor")
             row=db.execute("SELECT pool_id,applicant,booths,state FROM vendor_applications WHERE id=? AND org_id=? AND edition_id=?",(application,scope.org_id,scope.edition_id)).fetchone()
             if not row or row[1]==p.actor_id:return "denied"
-            if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state IN ('draft','published')",(scope.edition_id,scope.org_id)).fetchone():return "unavailable"
+            # A settled decision is an observation, not a new approval.
+            # Preserve the actual outcome when a client retries after the
+            # edition closes. Check closure before any new allocation or audit.
             if row[3]!="pending":return row[3]
+            if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state IN ('draft','published')",(scope.edition_id,scope.org_id)).fetchone():return "unavailable"
             if approve:
                 pool=db.execute("SELECT capacity,fee_minor FROM vendor_pools WHERE id=?",(row[0],)).fetchone()
                 used=db.execute("SELECT coalesce(sum(booths),0) FROM vendor_allocations WHERE pool_id=? AND state IN ('allocated','published')",(row[0],)).fetchone()[0]

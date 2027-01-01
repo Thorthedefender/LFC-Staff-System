@@ -209,6 +209,11 @@ def run(candidate):
                                 vendor={"application":new_id(),"pool":vendor_pool["pool"],"name":"Synthetic booth","kind":"artist","booths":1}
                                 self.assertEqual(call("vendor-apply",vendor,token=volunteer),(200,{"state":"pending"}))
                                 self.assertEqual(call("vendor-review",{"application":vendor["application"],"approve":True}),(200,{"state":"approved"}))
+                                rejected_vendor=dict(vendor,application=new_id(),name="Rejected booth")
+                                waiting_vendors=[dict(vendor,application=new_id(),name="Waiting booth "+str(i)) for i in range(2)]
+                                for entry in (rejected_vendor,*waiting_vendors):
+                                    self.assertEqual(call("vendor-apply",entry,token=volunteer),(200,{"state":"pending"}))
+                                self.assertEqual(call("vendor-review",{"application":rejected_vendor["application"],"approve":False}),(200,{"state":"rejected"}))
                                 allocations=store.connection.execute("SELECT * FROM vendor_allocations").fetchall()
                                 self.assertEqual(repo.transition(scope,1,"closed"),"updated")
                                 audit_before=store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
@@ -227,7 +232,18 @@ def run(candidate):
                                 self.assertEqual(call("vendor-apply",dict(vendor,booths=2),token=volunteer),(200,{"state":"unavailable"}))
                                 self.assertEqual(call("vendor-apply",dict(vendor,application=new_id()),token=volunteer),(200,{"state":"unavailable"}))
                                 self.assertEqual(call("vendor-apply",vendor,token=volunteer,s=wrong)[0],403)
-                                self.assertEqual(store.connection.execute("SELECT count(*) FROM vendor_applications").fetchone()[0],1)
+                                # A lost review response can be reconciled without allocating another booth,
+                                # even after closure. A fresh decision remains forbidden.
+                                for entry,decision,state in ((vendor,True,"approved"),(rejected_vendor,False,"rejected")):
+                                    body={"application":entry["application"],"approve":decision}
+                                    self.assertEqual(call("vendor-review",body),(200,{"state":state}))
+                                    self.assertEqual(call("vendor-review",dict(body,approve=not decision)),(200,{"state":state}))
+                                    self.assertEqual(call("vendor-review",body,s=wrong)[0],403)
+                                    self.assertEqual(call("vendor-review",body,token=volunteer)[0],403)
+                                for entry,approve in zip(waiting_vendors,(True,False)):
+                                    self.assertEqual(call("vendor-review",{"application":entry["application"],"approve":approve}),(200,{"state":"unavailable"}))
+                                    self.assertEqual(store.connection.execute("SELECT state,reviewer FROM vendor_applications WHERE id=?",(entry["application"],)).fetchone(),("pending",None))
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM vendor_applications").fetchone()[0],4)
                                 self.assertEqual(store.connection.execute("SELECT * FROM vendor_allocations").fetchall(),allocations)
                                 self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
                                 context=BackupContext("LFC-Staff-System",new_id(),"2027-01-01T00:00:00.000Z",VERSION,schema_digest(store.connection))
