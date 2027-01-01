@@ -43,6 +43,14 @@ class Workboard:
             if not row:return "unavailable"
             owner=member(db,scope,row[0])
             if not manager and (not owner or owner[0]!=p.actor_id or target=="cancelled"):return "denied"
+            # A lost acknowledgement may be recovered only while the exact
+            # same actor's committed transition is still the current revision.
+            # An older historical transition must not masquerade as current state.
+            # Current scope and assignee/manager authority were checked above.
+            if row[2]==expected+1 and row[1]==target:
+                receipt=db.execute("SELECT actor_id,state FROM logistics_task_history WHERE task_id=? AND revision=? AND org_id=? AND edition_id=?",
+                                   (task,row[2],scope.org_id,scope.edition_id)).fetchone()
+                if receipt==(p.actor_id,target):return target
             if row[2]!=expected or row[1] not in ("assigned","in-progress") or not active_edition(db,scope):return "conflict"
             if target=="in-progress" and row[1]!="assigned":return "conflict"
             if target=="completed" and row[1]!="in-progress":return "conflict"
