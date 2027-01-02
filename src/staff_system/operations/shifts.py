@@ -7,6 +7,27 @@ READ = "staff.shift.read"
 MANAGE = "staff.shift.manage"
 
 
+def overlapping_assignments(db, actor, starts, ends):
+    """Current conflicts across events; never expose another event to clients.
+
+    A cancelled convention cannot consume an unused shift slot forever.
+    Preserve checked-in commitments until operational reconciliation, and
+    keep all underlying assignment and attendance history intact. Closed
+    (rather than cancelled) editions retain the existing overlap policy.
+    Both the owning write and HR review use exactly the same observation.
+    """
+    return db.execute(
+        "SELECT s.id FROM staff_shift_assignments a "
+        "JOIN staff_shifts s ON s.id=a.shift_id AND s.org_id=a.org_id AND s.edition_id=a.edition_id "
+        "JOIN staff_memberships m ON m.id=a.membership_id AND m.org_id=a.org_id AND m.edition_id=a.edition_id "
+        "JOIN editions e ON e.id=s.edition_id AND e.org_id=s.org_id "
+        "WHERE m.actor_id=? AND m.state='active' AND s.starts_at<? AND s.ends_at>? "
+        "AND (e.state!='cancelled' OR EXISTS(SELECT 1 FROM staff_shift_attendance t "
+        "WHERE t.shift_id=a.shift_id AND t.membership_id=a.membership_id "
+        "AND t.org_id=a.org_id AND t.edition_id=a.edition_id AND t.state='present')) "
+        "ORDER BY s.id", (actor, ends, starts)).fetchall()
+
+
 class Shifts:
     def __init__(self, authority):
         self.authority = authority
@@ -84,8 +105,7 @@ class Shifts:
         if count >= row[5]:
             return "full"
         # Cross-event conflicts are checked internally, without revealing another event or assignment.
-        overlap = db.execute("SELECT 1 FROM staff_shift_assignments a JOIN staff_shifts s ON s.id=a.shift_id JOIN staff_memberships m ON m.id=a.membership_id WHERE m.actor_id=? AND m.state='active' AND s.starts_at<? AND s.ends_at>? LIMIT 1",
-                             (actor[0], row[4], row[3])).fetchone()
+        overlap = overlapping_assignments(db, actor[0], row[3], row[4])
         if overlap:
             return "conflict"
         db.execute("INSERT INTO staff_shift_assignments VALUES(?,?,?,?)", (shift, member, scope.org_id, scope.edition_id))

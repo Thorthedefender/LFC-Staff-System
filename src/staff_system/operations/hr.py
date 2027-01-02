@@ -4,7 +4,7 @@ from hmac import compare_digest
 from lfc_foundation.values import encode_canonical
 from ..domain import DomainError
 from ..domain.model import identifier, label
-from .shifts import Shifts, MANAGE
+from .shifts import Shifts, MANAGE, overlapping_assignments
 
 READ = "staff.membership.read"
 LIMIT = 100
@@ -39,10 +39,7 @@ class Personnel:
         assigned = db.execute(
             "SELECT a.membership_id FROM staff_shift_assignments a JOIN staff_memberships m ON m.id=a.membership_id "
             "WHERE a.shift_id=? AND m.state='active' ORDER BY a.membership_id", (row[1],)).fetchall()
-        conflicts = db.execute(
-            "SELECT s.id FROM staff_shift_assignments a JOIN staff_shifts s ON s.id=a.shift_id "
-            "JOIN staff_memberships m ON m.id=a.membership_id WHERE m.actor_id=? AND m.state='active' "
-            "AND s.starts_at<? AND s.ends_at>? ORDER BY s.id", (row[13],row[5],row[4])).fetchall()
+        conflicts = overlapping_assignments(db,row[13],row[4],row[5])
         # Exact owning snapshot includes current eligibility determinants, scoped label and reviewer identity.
         digest = sha256(encode_canonical([principal.actor_id,scope.org_id,scope.edition_id,list(row),
                                            [list(a) for a in assigned],[list(a) for a in conflicts]])).hexdigest()
