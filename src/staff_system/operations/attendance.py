@@ -49,7 +49,10 @@ class Attendance:
         moment=datetime.fromtimestamp(now,timezone.utc)
         if shift[6]=="published" and current=="scheduled" and start<=moment<end:return ["present"]
         if shift[6] in ("published","closed") and current=="scheduled" and moment>=end:return ["no-show"]
-        if shift[6] in ("published","closed") and current=="present" and now>=updated:return ["checked-out"]
+        # Cancellation prevents new attendance, not an authorized checkout
+        # of a person already present. Keep the existing exact review,
+        # membership, time and audit requirements for that terminal transition.
+        if shift[6] in ("published","closed","cancelled") and current=="present" and now>=updated:return ["checked-out"]
         return []
 
     def _projection(self,principal,scope,shift,row,now,limited):

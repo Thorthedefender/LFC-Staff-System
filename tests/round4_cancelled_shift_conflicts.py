@@ -157,6 +157,61 @@ def run(candidate):
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before+2)
                 self.assertEqual(self.store.connection.execute("PRAGMA foreign_key_check").fetchall(),[])
 
+            def test_cancelled_event_allows_reviewed_checkout_only(self):
+                # A manager must be able to account for staff who were
+                # actually present when the convention was cancelled.
+                for i in (0,1):self.assertEqual(self.state(i,0),"assigned")
+                def row(person):
+                    code,roster=self.call(0,"hr-attendance-roster",{"shift_id":self.shift_ids[0]})
+                    self.assertEqual(code,200)
+                    return next(r for r in roster["personnel"] if r["membership_id"]==self.members[person][0])
+                def body(person,review,target):
+                    return {"shift_id":self.shift_ids[0],"membership_id":self.members[person][0],
+                            "review":review,"target":target}
+                self.assertEqual(self.call(0,"hr-attendance-transition",body(0,row(0)["review"],"present")),
+                                 (200,{"state":"present"}))
+                old=row(0)
+                self.assertEqual(old["eligible"],["checked-out"])
+                self.assertEqual(self.repo.transition(self.scopes[0],1,"cancelled"),"updated")
+                request=self.apply(0,1);held=self.review(request)
+                self.assertFalse(held["can_approve"])
+                self.assertEqual(self.state(0,1),"conflict")
+                self.assertEqual(self.call(0,"hr-attendance-transition",body(0,old["review"],"checked-out")),
+                                 (409,{"code":"conflict"}))
+                fresh=row(0)
+                self.assertEqual(fresh["state"],"present")
+                self.assertEqual(fresh["eligible"],["checked-out"])
+                self.assertNotEqual(fresh["review"],old["review"])
+                untouched=row(1)
+                self.assertEqual(untouched["state"],"scheduled")
+                self.assertEqual(untouched["eligible"],[])
+                for target in ("present","no-show","checked-out"):
+                    self.assertEqual(self.call(0,"hr-attendance-transition",body(1,untouched["review"],target))[0],403)
+                exact=body(0,fresh["review"],"checked-out")
+                self.assertEqual(self.call(0,"hr-attendance-transition",exact,self.managers[1])[0],403)
+                self.assertEqual(self.call(0,"hr-attendance-transition",exact,self.tokens[0])[0],403)
+                audit_before=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                assignments=self.store.connection.execute("SELECT * FROM staff_shift_assignments WHERE edition_id=? ORDER BY membership_id",
+                    (self.scopes[0].edition_id,)).fetchall()
+                self.now+=1
+                self.assertEqual(self.call(0,"hr-attendance-transition",exact),(200,{"state":"checked-out"}))
+                self.assertEqual(self.call(0,"hr-attendance-transition",exact)[0],409)
+                self.assertEqual(row(0)["eligible"],[])
+                self.assertEqual(row(0)["state"],"checked-out")
+                self.assertEqual(self.store.connection.execute("SELECT revision,from_state,to_state FROM staff_shift_attendance_events ORDER BY revision").fetchall(),
+                                 [(1,"scheduled","present"),(2,"present","checked-out")])
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before+1)
+                self.assertEqual(self.store.connection.execute("SELECT * FROM staff_shift_assignments WHERE edition_id=? ORDER BY membership_id",
+                    (self.scopes[0].edition_id,)).fetchall(),assignments)
+                released=self.review(request)
+                self.assertTrue(released["can_approve"])
+                self.assertNotEqual(released["review"],held["review"])
+                self.assertEqual(self.call(1,"hr-shift-review",{"request_id":request,"review":held["review"],"approve":True}),
+                                 (409,{"code":"conflict"}))
+                self.assertEqual(self.call(1,"hr-shift-review",{"request_id":request,"review":released["review"],"approve":True}),
+                                 (200,{"state":"approved"}))
+                self.assertEqual(self.store.connection.execute("PRAGMA foreign_key_check").fetchall(),[])
+
             def test_closed_event_retains_overlap(self):
                 self.assertEqual(self.state(0,0),"assigned")
                 self.assertEqual(self.repo.transition(self.scopes[0],1,"closed"),"updated")
