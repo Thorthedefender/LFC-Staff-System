@@ -121,6 +121,51 @@ def run(candidate):
                 self.assertEqual(self.auth.offboard(self.tokens[0],self.scope,member),"offboarded")
                 with self.assertRaises(DomainError):submit(approved)
 
+            def test_closed_publication_retry_never_reopens_public_directory(self):
+                pool=new_id();self.assertEqual(self.vendors.pool(self.tokens[0],self.scope,pool,"Two booths",2,0),"created")
+                a,b=new_id(),new_id()
+                for app in (a,b):
+                    self.assertEqual(self.vendors.apply(self.tokens[1],self.scope,app,pool,"Synthetic booth","artist",1),"pending")
+                    self.assertEqual(self.vendors.review(self.tokens[0],self.scope,app,True),"approved")
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,a),"published")
+                public=PublicProgramProvider(self.root/"staff",profile="test")
+                self.assertEqual(public.get(self.scope.edition_id,"vendors")[1]["vendors"][0]["id"],a)
+                self.assertEqual(StaffRepository(self.store).transition(self.scope,1,"closed"),"updated")
+                before=self.store.connection.execute("SELECT * FROM vendor_allocations ORDER BY application_id").fetchall()
+                audit=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,a),"published")
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,b),"event-unpublished")
+                with self.assertRaises(DomainError):self.vendors.publish(self.tokens[0],self.other,a)
+                self.assertEqual(public.get(self.scope.edition_id,"vendors"),(404,{"code":"NOT_FOUND"}))
+                self.assertEqual(self.store.connection.execute("SELECT * FROM vendor_allocations ORDER BY application_id").fetchall(),before)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit)
+                # An authorized cancellation remains possible, and the old
+                # publication acknowledgement must not revive cancelled stock.
+                self.assertEqual(self.vendors.cancel(self.tokens[0],self.scope,a),"cancelled")
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,a),"event-unpublished")
+                self.assertEqual(public.get(self.scope.edition_id,"vendors"),(404,{"code":"NOT_FOUND"}))
+
+            def test_publication_rechecks_expiring_grant_before_commit(self):
+                from unittest.mock import patch
+                from lfc_foundation.data import DataError
+                app=new_id();self.assertEqual(self.vendors.apply(self.tokens[1],self.scope,app,self.pool,"Synthetic booth","artist",1),"pending")
+                self.assertEqual(self.vendors.review(self.tokens[0],self.scope,app,True),"approved")
+                before=self.store.connection.execute("SELECT * FROM vendor_allocations").fetchall()
+                audit=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                # Synthetic clock observes authority expiry between initial
+                # read and owning transaction, without any external account.
+                original=self.auth.require
+                def initial_then_expire(*args,**kw):
+                    result=original(*args,**kw)
+                    self.auth.clock=lambda:2000
+                    return result
+                with patch.object(self.auth,"require",side_effect=initial_then_expire):
+                    with self.assertRaises((DataError,DomainError)):self.vendors.publish(self.tokens[0],self.scope,app)
+                self.auth.clock=lambda:1000
+                self.assertEqual(self.store.connection.execute("SELECT * FROM vendor_allocations").fetchall(),before)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit)
+                self.assertEqual(self.vendors.publish(self.tokens[0],self.scope,app),"published")
+
             def test_paid_publication_requires_settlement_and_scope(self):
                 paid=new_id();self.vendors.pool(self.tokens[0],self.scope,paid,"Paid booth",1,1000)
                 app=new_id();self.vendors.apply(self.tokens[1],self.scope,app,paid,"Paid fixture","dealer",1)

@@ -89,10 +89,14 @@ class Vendors:
     def publish(self,token,scope,application):
         p=self.authority.authenticate(token);self.authority.require(p,scope,ACTION,application,"vendor")
         with self.store.transaction() as db:
-            if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state='published'",(scope.edition_id,scope.org_id)).fetchone():return "event-unpublished"
+            self.authority.require(p,scope,ACTION,application,"vendor")
             row=db.execute("SELECT fee_minor,state FROM vendor_allocations WHERE application_id=? AND org_id=? AND edition_id=?",(application,scope.org_id,scope.edition_id)).fetchone()
+            # The exact existing allocation state is a read-only receipt,
+            # not a claim that its public directory is still open. Closure
+            # prevents new publications without erasing recorded ones.
+            if row and row[1]=="published":return "published"
+            if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state='published'",(scope.edition_id,scope.org_id)).fetchone():return "event-unpublished"
             if not row:return "not-found"
-            if row[1]=="published":return "published"
             # A confirmed order reference does not establish non-refunded settlement.
             if row[0]>0:return "settlement-verification-required"
             if row[1]!="allocated":return "denied"

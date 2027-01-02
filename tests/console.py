@@ -210,6 +210,10 @@ def run(candidate):
                                 vendor={"application":new_id(),"pool":vendor_pool["pool"],"name":"Synthetic booth","kind":"artist","booths":1}
                                 self.assertEqual(call("vendor-apply",vendor,token=volunteer),(200,{"state":"pending"}))
                                 self.assertEqual(call("vendor-review",{"application":vendor["application"],"approve":True}),(200,{"state":"approved"}))
+                                self.assertEqual(call("vendor-publish",{"application":vendor["application"]}),(200,{"state":"published"}))
+                                to_publish=dict(vendor,application=new_id(),name="Allocated but not published")
+                                self.assertEqual(call("vendor-apply",to_publish,token=volunteer),(200,{"state":"pending"}))
+                                self.assertEqual(call("vendor-review",{"application":to_publish["application"],"approve":True}),(200,{"state":"approved"}))
                                 rejected_vendor=dict(vendor,application=new_id(),name="Rejected booth")
                                 waiting_vendors=[dict(vendor,application=new_id(),name="Waiting booth "+str(i)) for i in range(2)]
                                 for entry in (rejected_vendor,*waiting_vendors):
@@ -280,7 +284,13 @@ def run(candidate):
                                 for entry,approve in zip(waiting_vendors,(True,False)):
                                     self.assertEqual(call("vendor-review",{"application":entry["application"],"approve":approve}),(200,{"state":"unavailable"}))
                                     self.assertEqual(store.connection.execute("SELECT state,reviewer FROM vendor_applications WHERE id=?",(entry["application"],)).fetchone(),("pending",None))
-                                self.assertEqual(store.connection.execute("SELECT count(*) FROM vendor_applications").fetchone()[0],4)
+                                # An authorized retry acknowledges the recorded
+                                # allocation state even after public listing closes.
+                                self.assertEqual(call("vendor-publish",{"application":vendor["application"]}),(200,{"state":"published"}))
+                                self.assertEqual(call("vendor-publish",{"application":to_publish["application"]}),(200,{"state":"event-unpublished"}))
+                                self.assertEqual(call("vendor-publish",{"application":vendor["application"]},token=volunteer)[0],403)
+                                self.assertEqual(call("vendor-publish",{"application":vendor["application"]},s=wrong)[0],403)
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM vendor_applications").fetchone()[0],5)
                                 self.assertEqual(store.connection.execute("SELECT * FROM vendor_allocations").fetchall(),allocations)
                                 self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
                                 context=BackupContext("LFC-Staff-System",new_id(),"2027-01-01T00:00:00.000Z",VERSION,schema_digest(store.connection))
