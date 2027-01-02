@@ -146,6 +146,12 @@ class Shifts:
             return "denied"
         if item[1] != "pending":
             return item[1]
+        # Both approval and rejection are owning decisions. Freeze new
+        # decisions once the edition closes, under the same transaction
+        # as the request update; settled requests still reconcile above.
+        if not db.execute("SELECT 1 FROM editions WHERE id=? AND org_id=? AND state IN ('draft','published')",
+                          (scope.edition_id,scope.org_id)).fetchone():
+            return "edition-closed"
         if approve:
             assigned = self._assign(db,scope,shift,item[0])
             if assigned not in ("assigned","already-assigned"):

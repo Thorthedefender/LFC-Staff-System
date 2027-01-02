@@ -97,6 +97,7 @@ def run(candidate):
                                 body={"request_id":request,"review":review["review"],"approve":True}
                                 self.assertEqual(call("hr-shift-review",body,token=admins[1])[0],409)
                                 self.assertEqual(call("hr-shift-review",body),(200,{"state":"approved"}))
+                                approved_shift_request=request
                                 self.assertEqual(call("hr-shift-review",body)[0],403)
                                 self.assertEqual(call("hr-roster")[1]["pending"],[])
                                 self.assertEqual(call("program-admin",token=volunteer)[0],403)
@@ -214,9 +215,45 @@ def run(candidate):
                                 for entry in (rejected_vendor,*waiting_vendors):
                                     self.assertEqual(call("vendor-apply",entry,token=volunteer),(200,{"state":"pending"}))
                                 self.assertEqual(call("vendor-review",{"application":rejected_vendor["application"],"approve":False}),(200,{"state":"rejected"}))
+                                # Separate volunteer applications, including an already-completed rejection
+                                # and pending reviews through both ordinary and exact HR console commands.
+                                shift_requests=[]
+                                for i in range(3):
+                                    new_shift=dict(shift_body,shift_id=new_id(),name="Volunteer closure "+str(i),
+                                                   starts=f"2027-01-01T{4+2*i:02d}:00:00.000Z",ends=f"2027-01-01T{6+2*i:02d}:00:00.000Z")
+                                    self.assertEqual(call("shift-create",new_shift),(200,{"state":"created"}))
+                                    status,submitted=call("shift-apply",{"shift":new_shift["shift_id"]},token=volunteer)
+                                    self.assertEqual(status,200);self.assertEqual(submitted["state"],"pending")
+                                    shift_requests.append(submitted["id"])
+                                rejected_shift,direct_pending,hr_pending=shift_requests
+                                self.assertEqual(call("shift-review",{"request_id":rejected_shift,"approve":False}),(200,{"state":"rejected"}))
+                                old_hr=next(row for row in call("hr-roster")[1]["pending"] if row["request_id"]==hr_pending)
+                                self.assertTrue(old_hr["can_approve"])
                                 allocations=store.connection.execute("SELECT * FROM vendor_allocations").fetchall()
                                 self.assertEqual(repo.transition(scope,1,"closed"),"updated")
                                 audit_before=store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                                requests_before=store.connection.execute("SELECT * FROM staff_volunteer_requests ORDER BY id").fetchall()
+                                assignments_before=store.connection.execute("SELECT * FROM staff_shift_assignments ORDER BY shift_id,membership_id").fetchall()
+                                events_before=store.connection.execute("SELECT * FROM staff_shift_events ORDER BY id").fetchall()
+                                current_hr=next(row for row in call("hr-roster")[1]["pending"] if row["request_id"]==hr_pending)
+                                self.assertFalse(current_hr["can_approve"])
+                                self.assertNotEqual(old_hr["review"],current_hr["review"])
+                                # Direct decisions and HR decisions must freeze symmetrically.
+                                for approve in (True,False):
+                                    self.assertEqual(call("shift-review",{"request_id":direct_pending,"approve":approve}),(200,{"state":"edition-closed"}))
+                                    stale={"request_id":hr_pending,"review":old_hr["review"],"approve":approve}
+                                    self.assertEqual(call("hr-shift-review",stale)[0],409)
+                                    fresh=dict(stale,review=current_hr["review"])
+                                    if approve:self.assertEqual(call("hr-shift-review",fresh)[0],409)
+                                    else:self.assertEqual(call("hr-shift-review",fresh),(200,{"state":"edition-closed"}))
+                                    self.assertEqual(call("shift-review",{"request_id":approved_shift_request,"approve":approve}),(200,{"state":"approved"}))
+                                    self.assertEqual(call("shift-review",{"request_id":rejected_shift,"approve":approve}),(200,{"state":"rejected"}))
+                                self.assertEqual(call("shift-review",{"request_id":direct_pending,"approve":False},token=volunteer)[0],403)
+                                self.assertEqual(call("shift-review",{"request_id":direct_pending,"approve":False},s=wrong)[0],403)
+                                self.assertEqual(store.connection.execute("SELECT * FROM staff_volunteer_requests ORDER BY id").fetchall(),requests_before)
+                                self.assertEqual(store.connection.execute("SELECT * FROM staff_shift_assignments ORDER BY shift_id,membership_id").fetchall(),assignments_before)
+                                self.assertEqual(store.connection.execute("SELECT * FROM staff_shift_events ORDER BY id").fetchall(),events_before)
+                                self.assertEqual(store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit_before)
                                 self.assertEqual(call("panel-apply",panel,token=volunteer),(200,{"state":"approved"}))
                                 self.assertEqual(call("panel-apply",dict(panel,title="Changed"),token=volunteer)[0],403)
                                 self.assertEqual(call("panel-apply",dict(panel,application=new_id()),token=volunteer)[0],403)

@@ -139,6 +139,7 @@ def run(candidate):
                 # Observing an existing assignment must not approve a pending
                 # volunteer application or relax the active-edition guard.
                 self.assertEqual(self.shifts.review(self.manager,self.scope,request,True),"edition-closed")
+                self.assertEqual(self.shifts.review(self.manager,self.scope,request,False),"edition-closed")
                 self.assertEqual(self.store.connection.execute("SELECT state FROM staff_volunteer_requests WHERE id=?",(request,)).fetchone(),("pending",))
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],1)
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],before)
@@ -172,6 +173,26 @@ def run(candidate):
                 self.assertEqual(hr.roster(self.manager,self.scope)["pending"],[])
                 self.assertEqual(self.store.connection.execute("SELECT state FROM staff_volunteer_requests WHERE id=?",(request,)).fetchone()[0],"approved")
                 self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],2)
+
+            def test_hr_fresh_rejection_after_edition_close(self):
+                hr=Personnel(self.auth)
+                shift=self.create()
+                request=self.shifts.apply(self.volunteer,self.scope,shift)["id"]
+                old=hr.roster(self.manager,self.scope)["pending"][0]
+                repo=StaffRepository(self.store)
+                self.assertEqual(repo.transition(self.scope,0,"published"),"updated")
+                self.assertEqual(repo.transition(self.scope,1,"closed"),"updated")
+                fresh=hr.roster(self.manager,self.scope)["pending"][0]
+                self.assertFalse(fresh["can_approve"])
+                self.assertNotEqual(old["review"],fresh["review"])
+                before=self.store.connection.execute("SELECT * FROM staff_volunteer_requests").fetchall()
+                audit=self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0]
+                self.assertEqual(hr.review(self.manager,self.scope,request,old["review"],False),"conflict")
+                self.assertEqual(hr.review(self.manager,self.scope,request,fresh["review"],True),"conflict")
+                self.assertEqual(hr.review(self.manager,self.scope,request,fresh["review"],False),"edition-closed")
+                self.assertEqual(self.store.connection.execute("SELECT * FROM staff_volunteer_requests").fetchall(),before)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM lfc_audit_v1").fetchone()[0],audit)
+                self.assertEqual(self.store.connection.execute("SELECT count(*) FROM staff_shift_assignments").fetchone()[0],0)
 
             def test_hr_own_request_and_offboard_denial(self):
                 hr=Personnel(self.auth);shift=self.create()
